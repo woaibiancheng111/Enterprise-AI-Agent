@@ -88,7 +88,7 @@ public class SearchResult {
      * 格式化引用文本
      */
     public String toCitation() {
-        return String.format("[%s] %s (相关度: %.2f%%)",
+        return String.format("[%s] %s (相对相关度: %.2f%%)",
                 sourceFile,
                 highlight.length() > 50 ? highlight.substring(0, 50) + "..." : highlight,
                 score * 100);
@@ -98,7 +98,7 @@ public class SearchResult {
      * 获取完整的溯源信息
      */
     public String toSourceInfo() {
-        return String.format("来源: %s | 文件: %s | 块: #%d | 相关度: %.2f%%",
+        return String.format("来源: %s | 文件: %s | 块: #%d | 相对相关度: %.2f%%",
                 sourceType, sourceFile, chunkIndex + 1, score * 100);
     }
 

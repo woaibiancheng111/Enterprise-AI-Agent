@@ -1,13 +1,18 @@
 import { createRouter, createWebHistory } from "vue-router";
-import AgentWorkbench from "../views/AgentWorkbench.vue";
+import AgentGatewayConsole from "../views/AgentGatewayConsole.vue";
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
       path: "/",
-      name: "workbench",
-      component: AgentWorkbench
+      name: "gateway-console",
+      component: AgentGatewayConsole
+    },
+    {
+      path: "/workspace",
+      name: "business-workspace",
+      component: () => import("../views/BusinessWorkspace.vue")
     }
   ]
 });

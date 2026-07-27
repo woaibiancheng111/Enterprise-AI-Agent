@@ -56,7 +56,8 @@ services:
       # DashScope API Key，必须在 .env 中配置
       SPRING_AI_DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
       # 后端连接 compose 内部的 mysql 服务名
-      DB_URL: jdbc:mysql://mysql:3306/enterprise_ai_agent?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+      # characterEncoding 与 application.yml 本地默认保持一致，种子数据和审计内容都是中文
+      DB_URL: jdbc:mysql://mysql:3306/enterprise_ai_agent?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=UTF-8
       DB_USERNAME: ${MYSQL_USER:-enterprise}
       DB_PASSWORD: ${MYSQL_PASSWORD:-change-me-db-password}
       # JWT 签名密钥，生产环境必须替换为足够长的随机字符串

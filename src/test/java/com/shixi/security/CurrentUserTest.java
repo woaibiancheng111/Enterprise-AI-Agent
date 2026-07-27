@@ -17,11 +17,15 @@ class CurrentUserTest {
     }
 
     @Test
-    void hrAndAdminCanAccessAllEmployeeData() {
+    void hrCanAccessAllEmployeeDataButAdminCannot() {
         CurrentUser hr = new CurrentUser("U003", "hr_admin", "E002", "HR 管理员", "HR");
         CurrentUser admin = new CurrentUser("U004", "admin", null, "系统管理员", "ADMIN");
 
         assertTrue(hr.canAccessEmployee("E001"));
-        assertTrue(admin.canAccessEmployee("E005"));
+        assertFalse(admin.canAccessEmployee("E005"));
+        assertTrue(hr.hasPermission(AccessPermission.WORKFLOW_MANAGE));
+        assertFalse(admin.hasPermission(AccessPermission.WORKFLOW_MANAGE));
+        assertTrue(admin.hasPermission(AccessPermission.USER_MANAGE));
+        assertTrue(admin.hasPermission(AccessPermission.KNOWLEDGE_MANAGE));
     }
 }

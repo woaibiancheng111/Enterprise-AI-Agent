@@ -1,6 +1,6 @@
 package com.shixi.rag;
 
-import com.shixi.service.DocumentUploadService;
+import com.shixi.rag.DocumentStorageService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.reader.markdown.MarkdownDocumentReader;
@@ -34,10 +34,10 @@ public class KnowledgeDocumentLoader {
     private static final String UPLOAD_SOURCE = "upload";
 
     private final ResourcePatternResolver resourcePatternResolver;
-    private final DocumentUploadService documentUploadService;
+    private final DocumentStorageService documentUploadService;
 
     public KnowledgeDocumentLoader(ResourcePatternResolver resourcePatternResolver,
-                                   DocumentUploadService documentUploadService) {
+                                   DocumentStorageService documentUploadService) {
         this.resourcePatternResolver = resourcePatternResolver;
         this.documentUploadService = documentUploadService;
     }

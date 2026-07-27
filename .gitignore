@@ -2,7 +2,6 @@
 application-local.yml
 .mvn-settings.xml
 data/
-docs/
 HELP.md
 .env
 .env.local
@@ -60,10 +59,24 @@ frontend/.DS_Store
 frontend/.env
 frontend/.env.local
 frontend/.env.*.local
+frontend/*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+
+### Private interview material (keep technical docs tracked) ###
+docs/interview-guide.md
+docs/project-story-study-guide.md
+docs/*.doc
+docs/*.docx
+docs/**/*.pdf
+docs/lo_test/
+docs/resume_render/
 
 ### Logs ###
 *.log
 logs/
+output/
+.playwright-cli/
 
 ### Local tool binaries ###
 tools/qdrant/

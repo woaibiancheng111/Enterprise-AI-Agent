@@ -1,50 +1,28 @@
-import axios from "axios";
 import type {
-  DigitalTeamResponse,
   EmployeeListResponse,
   EmployeeOverviewResponse,
+  GatewayAuditListResponse,
+  GatewayAuditLog,
+  GatewayPolicyCard,
+  GatewayToolResponse,
   LoginResponse,
-  McpChatResponse,
-  McpStatus,
-  McpToolCard,
   ReviewRequest,
   ReviewResponse,
-  ReadyCapability,
+  ServiceTicketDraft,
   SubmitLeaveRequest,
   SubmitLeaveResponse,
   SubmitTicketResponse,
-  TicketResponse,
+  UserAccount,
+  UserAccountListResponse,
   UserProfile,
+  UserRole,
   WorkflowApplicationListResponse
 } from "../types/enterprise";
+import { http, setAuthToken } from "./http";
 
-const API_BASE_PATH = import.meta.env.VITE_API_BASE_PATH || "/api";
-const TOKEN_STORAGE_KEY = "enterprise_ai_agent_token";
+export { getAuthToken, setAuthToken, clearAuthToken } from "./http";
 
-const http = axios.create({
-  baseURL: API_BASE_PATH,
-  timeout: 60000
-});
-
-http.interceptors.request.use((config) => {
-  const token = getAuthToken();
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
-
-export function getAuthToken(): string {
-  return localStorage.getItem(TOKEN_STORAGE_KEY) || "";
-}
-
-export function setAuthToken(token: string): void {
-  localStorage.setItem(TOKEN_STORAGE_KEY, token);
-}
-
-export function clearAuthToken(): void {
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
-}
+// ==================== 认证与账号 ====================
 
 export async function login(username: string, password: string): Promise<LoginResponse> {
   const { data } = await http.post<LoginResponse>("/auth/login", { username, password });
@@ -57,133 +35,57 @@ export async function getCurrentUser(): Promise<UserProfile> {
   return data;
 }
 
-const endpointMap: Record<ReadyCapability, string> = {
-  "team-chat": "/enterprise/team-chat",
-  chat: "/enterprise/chat",
-  "rag-chat": "/enterprise/rag-chat",
-  ticket: "/enterprise/ticket",
-  "tool-chat": "/enterprise/tool-chat",
-  mcp: "/mcp/chat"
-};
+export async function listUserAccounts(): Promise<UserAccount[]> {
+  const { data } = await http.get<UserAccountListResponse>("/admin/users");
+  return data.users;
+}
 
-export async function checkHealth(): Promise<string> {
-  const { data } = await http.get<string>("/enterprise/health");
+export async function updateUserAccess(
+  userId: string,
+  access: { role?: UserRole; enabled?: boolean }
+): Promise<UserAccount> {
+  const { data } = await http.patch<UserAccount>(
+    `/admin/users/${encodeURIComponent(userId)}/access`,
+    access
+  );
   return data;
 }
 
-export async function requestEnterprise(
-  capability: ReadyCapability,
-  message: string,
-  chatId: string
-): Promise<string | TicketResponse> {
-  const endpoint = endpointMap[capability];
-  const { data } = await http.post<string | TicketResponse>(endpoint, { message, chatId });
-  if (typeof data === "string") {
-    return data;
-  }
-  if (typeof data === "object" && data !== null && "content" in data) {
-    const mcpData = data as unknown as McpChatResponse;
-    return `${mcpData.content}\n\n---\n${mcpData.trace}`;
-  }
+export async function checkHealth(): Promise<{ status: string; service: string }> {
+  const { data } = await http.get<{ status: string; service: string }>("/enterprise/health");
   return data;
 }
 
-export async function submitServiceTicket(ticket: TicketResponse): Promise<SubmitTicketResponse> {
-  const { data } = await http.post<SubmitTicketResponse>("/enterprise/ticket/submit", ticket);
+// ==================== Agent 网关 ====================
+
+export async function requestGatewayTool(message: string, chatId: string): Promise<GatewayToolResponse> {
+  const { data } = await http.post<GatewayToolResponse>("/gateway/tool-chat", { message, chatId });
   return data;
 }
 
-export async function requestDigitalTeam(
-  message: string,
-  chatId: string,
-  topK: number
-): Promise<DigitalTeamResponse> {
-  const { data } = await http.post<DigitalTeamResponse>("/enterprise/team-chat", { message, chatId, topK });
+export async function confirmGatewayTool(confirmationToken: string, chatId: string): Promise<GatewayToolResponse> {
+  const { data } = await http.post<GatewayToolResponse>("/gateway/tool-chat/confirm", { confirmationToken, chatId });
   return data;
 }
 
-export type StreamCallback = (chunk: string) => void;
-export type StreamDoneCallback = (fullContent: string) => void;
-export type StreamErrorCallback = (error: Error) => void;
-
-const streamEndpointMap: Partial<Record<ReadyCapability, string>> = {
-  chat: "/enterprise/chat/stream",
-  "rag-chat": "/enterprise/rag-chat/stream"
-};
-
-export async function getMcpStatus(): Promise<McpStatus> {
-  const { data } = await http.get<McpStatus>("/mcp/status");
+export async function cancelGatewayTool(confirmationToken: string, chatId: string): Promise<GatewayToolResponse> {
+  const { data } = await http.post<GatewayToolResponse>("/gateway/tool-chat/cancel", { confirmationToken, chatId });
   return data;
 }
 
-export async function listMcpTools(): Promise<McpToolCard[]> {
-  const { data } = await http.get<{ success: boolean; tools: McpToolCard[] }>("/mcp/tools");
-  return data.tools;
+export async function listGatewayPolicies(): Promise<GatewayPolicyCard[]> {
+  const { data } = await http.get<GatewayPolicyCard[]>("/gateway/policies");
+  return data;
 }
 
-export interface StreamOptions {
-  onChunk?: StreamCallback;
-  onDone?: StreamDoneCallback;
-  onError?: StreamErrorCallback;
+export async function listGatewayAuditLogs(limit: number = 20): Promise<GatewayAuditLog[]> {
+  const { data } = await http.get<GatewayAuditListResponse>("/audit/tool-calls", {
+    params: { domain: "agent-gateway", limit }
+  });
+  return data.logs;
 }
 
-export function createStreamController() {
-  let eventSource: EventSource | null = null;
-  let fullContent = "";
-
-  const stream = (
-    capability: ReadyCapability,
-    message: string,
-    chatId: string,
-    options: StreamOptions = {},
-    topK: number = 5
-  ): void => {
-    const endpoint = streamEndpointMap[capability];
-    if (!endpoint) {
-      options.onError?.(new Error("流式输出暂不支持该能力"));
-      return;
-    }
-
-    let url = `${API_BASE_PATH}${endpoint}?message=${encodeURIComponent(message)}&chatId=${encodeURIComponent(chatId)}`;
-    const token = getAuthToken();
-    if (token) {
-      url += `&access_token=${encodeURIComponent(token)}`;
-    }
-    // rag-chat 模式添加 topK 参数
-    if (capability === "rag-chat") {
-      url += `&topK=${topK}`;
-    }
-    eventSource = new EventSource(url);
-
-    eventSource.addEventListener("chunk", (e) => {
-      const content = e.data;
-      if (content !== "[DONE]") {
-        fullContent += content;
-        options.onChunk?.(content);
-      }
-    });
-
-    eventSource.addEventListener("done", () => {
-      options.onDone?.(fullContent);
-      close();
-    });
-
-    eventSource.onerror = (e) => {
-      console.error("SSE Error:", e);
-      options.onError?.(new Error("流式请求失败"));
-      close();
-    };
-  };
-
-  const close = () => {
-    eventSource?.close();
-    eventSource = null;
-  };
-
-  return { stream, close };
-}
-
-// ==================== 知识库管理 API ====================
+// ==================== 知识库管理 ====================
 
 export interface DocumentListResponse {
   success: boolean;
@@ -206,26 +108,20 @@ export async function listDocuments(): Promise<DocumentListResponse> {
 export async function uploadDocument(file: File): Promise<UploadResponse> {
   const formData = new FormData();
   formData.append("file", file);
-
   const { data } = await http.post<UploadResponse>("/knowledge/upload", formData, {
-    headers: {
-      "Content-Type": "multipart/form-data"
-    }
+    headers: { "Content-Type": "multipart/form-data" }
   });
   return data;
 }
 
 export async function deleteDocument(filename: string): Promise<{ success: boolean; message: string }> {
-  const { data } = await http.delete<{ success: boolean; message: string }>(`/knowledge/file/${encodeURIComponent(filename)}`);
+  const { data } = await http.delete<{ success: boolean; message: string }>(
+    `/knowledge/file/${encodeURIComponent(filename)}`
+  );
   return data;
 }
 
-export async function reloadKnowledgeBase(): Promise<{ success: boolean; message: string }> {
-  const { data } = await http.post<{ success: boolean; message: string }>("/knowledge/reload");
-  return data;
-}
-
-// ==================== 审批管理 API ====================
+// ==================== 审批流程 ====================
 
 export async function listWorkflowApplications(
   type: "all" | "leave" | "reimbursement",
@@ -237,9 +133,7 @@ export async function listWorkflowApplications(
   return data;
 }
 
-export async function submitLeaveApplication(
-  request: SubmitLeaveRequest
-): Promise<SubmitLeaveResponse> {
+export async function submitLeaveApplication(request: SubmitLeaveRequest): Promise<SubmitLeaveResponse> {
   const { data } = await http.post<SubmitLeaveResponse>("/workflow/leave", request);
   return data;
 }
@@ -248,7 +142,10 @@ export async function reviewLeaveApplication(
   applicationId: string,
   request: ReviewRequest
 ): Promise<ReviewResponse> {
-  const { data } = await http.post<ReviewResponse>(`/workflow/leave/${encodeURIComponent(applicationId)}/review`, request);
+  const { data } = await http.post<ReviewResponse>(
+    `/workflow/leave/${encodeURIComponent(applicationId)}/review`,
+    request
+  );
   return data;
 }
 
@@ -263,7 +160,7 @@ export async function reviewReimbursementApplication(
   return data;
 }
 
-// ==================== 员工视图 API ====================
+// ==================== 员工视图 ====================
 
 export async function listEmployees(
   keyword: string = "",
@@ -282,5 +179,17 @@ export async function getMyEmployeeOverview(): Promise<EmployeeOverviewResponse>
 
 export async function getEmployeeOverview(employeeId: string): Promise<EmployeeOverviewResponse> {
   const { data } = await http.get<EmployeeOverviewResponse>(`/employees/${encodeURIComponent(employeeId)}/overview`);
+  return data;
+}
+
+// ==================== 服务工单 ====================
+
+export async function draftServiceTicket(message: string): Promise<ServiceTicketDraft> {
+  const { data } = await http.post<ServiceTicketDraft>("/tickets/draft", { message });
+  return data;
+}
+
+export async function submitServiceTicket(ticket: ServiceTicketDraft): Promise<SubmitTicketResponse> {
+  const { data } = await http.post<SubmitTicketResponse>("/tickets", ticket);
   return data;
 }
