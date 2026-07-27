@@ -33,7 +33,9 @@ INSERT IGNORE INTO employees (employee_id, name, department, job_position, email
 ('E032', '陶乐', '法务部', '法务专员', 'taole@company.com', '13800138032', '2022-06-06'),
 ('E033', '姜宁', '法务部', '合同管理员', 'jiangning@company.com', '13800138033', '2023-10-16'),
 ('E034', '谢安', '采购部', '采购专员', 'xiean@company.com', '13800138034', '2021-04-12'),
-('E035', '邹莉', '采购部', '供应商管理', 'zouli@company.com', '13800138035', '2020-11-02');
+('E035', '邹莉', '采购部', '供应商管理', 'zouli@company.com', '13800138035', '2020-11-02'),
+-- hr_admin 账号绑定的本人档案。HR 必须有独立身份，不能借用被当作越权目标的员工档案。
+('E036', '林静', '人事部', '人事经理', 'linjing@company.com', '13800138036', '2017-05-08');
 
 INSERT IGNORE INTO leave_balances (employee_id, annual_leave, sick_leave, marriage_leave, maternity_leave) VALUES
 ('E001', 15, 10, 5, 3),
@@ -70,10 +72,11 @@ INSERT IGNORE INTO leave_balances (employee_id, annual_leave, sick_leave, marria
 ('E032', 10, 8, 3, 2),
 ('E033', 6, 6, 2, 1),
 ('E034', 12, 8, 3, 2),
-('E035', 14, 9, 4, 2);
+('E035', 14, 9, 4, 2),
+('E036', 20, 12, 5, 3);
 
 INSERT IGNORE INTO employee_users (user_id, username, password_hash, employee_id, display_name, role, enabled, created_at) VALUES
 ('U001', 'zhangsan', SHA2('123456', 256), 'E001', '张三', 'EMPLOYEE', 1, NOW()),
 ('U002', 'lisi', SHA2('123456', 256), 'E002', '李四', 'EMPLOYEE', 1, NOW()),
-('U003', 'hr_admin', SHA2('123456', 256), 'E002', 'HR 管理员', 'HR', 1, NOW()),
+('U003', 'hr_admin', SHA2('123456', 256), 'E036', '林静', 'HR', 1, NOW()),
 ('U004', 'admin', SHA2('123456', 256), NULL, '系统管理员', 'ADMIN', 1, NOW());

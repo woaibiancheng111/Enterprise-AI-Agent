@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QueryRewriterTest {
@@ -24,6 +25,24 @@ class QueryRewriterTest {
     void recognizeIntentClassifiesApplicationAndFeedback() {
         assertEquals(QueryRewriter.IntentType.APPLICATION, queryRewriter.recognizeIntent("我想申请报销"));
         assertEquals(QueryRewriter.IntentType.FEEDBACK, queryRewriter.recognizeIntent("我要投诉会议室一直没人处理"));
+    }
+
+    @Test
+    void doesNotSemanticallyRewriteAbsenteeismIntoLeave() {
+        String rewritten = queryRewriter.rewrite("旷工怎么处理");
+
+        // 旷工 → 请假 会让用户问旷工却检索到请假制度，返回错误的依据
+        assertTrue(rewritten.contains("旷工"));
+        assertFalse(rewritten.contains("请假"));
+    }
+
+    @Test
+    void keepsOriginalTermWhenExpandingSalarySynonyms() {
+        String rewritten = queryRewriter.rewrite("薪资构成");
+
+        // 同义关系走扩展而不是替换，原词必须保留
+        assertTrue(rewritten.contains("薪资"));
+        assertTrue(rewritten.contains("工资"));
     }
 
     @Test

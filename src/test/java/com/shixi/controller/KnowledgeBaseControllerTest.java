@@ -1,10 +1,10 @@
 package com.shixi.controller;
 
-import com.shixi.rag.EnterpriseAppVectorStoreConfig;
+import com.shixi.rag.KnowledgeIndexService;
 import com.shixi.rag.service.HybridSearchService;
 import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
-import com.shixi.service.DocumentUploadService;
+import com.shixi.rag.DocumentStorageService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.document.Document;
@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -23,8 +24,8 @@ import static org.mockito.Mockito.when;
 
 class KnowledgeBaseControllerTest {
 
-    private final DocumentUploadService documentUploadService = mock(DocumentUploadService.class);
-    private final EnterpriseAppVectorStoreConfig vectorStoreConfig = mock(EnterpriseAppVectorStoreConfig.class);
+    private final DocumentStorageService documentUploadService = mock(DocumentStorageService.class);
+    private final KnowledgeIndexService vectorStoreConfig = mock(KnowledgeIndexService.class);
     private final HybridSearchService hybridSearchService = mock(HybridSearchService.class);
     private final KnowledgeBaseController controller =
             new KnowledgeBaseController(documentUploadService, vectorStoreConfig, hybridSearchService);
@@ -63,5 +64,12 @@ class KnowledgeBaseControllerTest {
         assertTrue(Boolean.TRUE.equals(response.getBody().get("success")));
         verify(vectorStoreConfig).clearAndReload();
         verify(hybridSearchService).clearCache();
+    }
+
+    @Test
+    void hrCannotManageKnowledgeBase() {
+        CurrentUserContext.set(new CurrentUser("U003", "hr_admin", "E002", "HR 管理员", "HR"));
+
+        assertThrows(com.shixi.security.ForbiddenException.class, controller::listDocuments);
     }
 }

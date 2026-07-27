@@ -185,12 +185,19 @@ public class HybridSearchService {
             resultMap.putIfAbsent(key, result);
         }
 
+        // RRF 分的绝对量级只有 0.01 上下（1/(60+1)×0.5），直接当相关度展示会变成 1%。
+        // 这里按本次融合结果内的最高分归一化，写回的是"相对相关度"而不是绝对置信度。
+        double maxRrfScore = rrfScores.values().stream()
+                .mapToDouble(Double::doubleValue)
+                .max()
+                .orElse(0.0);
+
         // 按 RRF 分数排序
         return rrfScores.entrySet().stream()
                 .sorted(Map.Entry.<String, Double>comparingByValue().reversed())
                 .map(e -> {
                     SearchResult result = resultMap.get(e.getKey());
-                    result.setScore(e.getValue());
+                    result.setScore(maxRrfScore > 0 ? e.getValue() / maxRrfScore : 0.0);
                     return result;
                 })
                 .collect(Collectors.toList());

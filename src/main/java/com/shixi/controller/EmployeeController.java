@@ -4,6 +4,7 @@ import com.shixi.business.entity.EmployeeEntity;
 import com.shixi.business.entity.LeaveBalanceEntity;
 import com.shixi.business.service.EmployeeBusinessService;
 import com.shixi.security.CurrentUser;
+import com.shixi.security.AccessPermission;
 import com.shixi.security.CurrentUserContext;
 import com.shixi.security.ForbiddenException;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,7 +32,7 @@ public class EmployeeController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String department) {
         CurrentUser user = CurrentUserContext.require();
-        if (!user.isHr() && !user.isAdmin()) {
+        if (!user.hasPermission(AccessPermission.EMPLOYEE_DIRECTORY_READ)) {
             throw new ForbiddenException("当前账号无权访问员工列表");
         }
         List<EmployeeCard> employees = employeeBusinessService.listEmployees(keyword, department).stream()

@@ -1,15 +1,16 @@
 package com.shixi.rag.service;
 
+import com.shixi.rag.advisor.BlockedWordAdvisor;
 import com.shixi.rag.model.SearchResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import java.util.Comparator;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.*;
 import java.util.stream.Collectors;
 
 /**
@@ -27,13 +28,14 @@ import java.util.stream.Collectors;
 public class RerankService {
 
     private final ChatClient chatClient;
-    private final ExecutorService executorService;
 
-    public RerankService(ChatClient.Builder chatClientBuilder) {
+    public RerankService(
+            ChatClient.Builder chatClientBuilder,
+            @Value("${enterprise.security.blocked-words:}") List<String> blockedWords) {
+        // 和 EnhancedRagService 用同一条链：敏感词拦截排在最前，避免 LLM 重排成为绕过通道。
         this.chatClient = chatClientBuilder
-                .defaultAdvisors(new SimpleLoggerAdvisor())
+                .defaultAdvisors(new BlockedWordAdvisor(blockedWords), new SimpleLoggerAdvisor())
                 .build();
-        this.executorService = Executors.newFixedThreadPool(4);
     }
 
     /**
@@ -80,14 +82,23 @@ public class RerankService {
                         result -> calculateRelevanceScore(query, queryTerms, result)
                 ));
 
+        // 以本次候选集内的最高分做归一化，否则对外暴露的 score 还是 RRF 的 0.01 量级
+        double max = scores.values().stream()
+                .mapToDouble(Double::doubleValue)
+                .max()
+                .orElse(0.0);
+
         // 按分数排序
         return scores.entrySet().stream()
                 .sorted(Map.Entry.<SearchResult, Double>comparingByValue().reversed())
                 .peek(entry -> {
-                    entry.getKey().setRerankScore(entry.getValue());
-                    log.debug("Rerank: content={}, score={}", 
-                            truncate(entry.getKey().getContent(), 30), 
-                            entry.getValue());
+                    double raw = entry.getValue();
+                    entry.getKey().setRerankScore(raw);
+                    // 展示用的是"本次候选集内的相对相关度"，不是绝对置信度
+                    entry.getKey().setScore(max > 0 ? raw / max : 0.0);
+                    log.debug("Rerank: content={}, score={}",
+                            truncate(entry.getKey().getContent(), 30),
+                            raw);
                 })
                 .map(Map.Entry::getKey)
                 .collect(Collectors.toList());
@@ -141,6 +152,9 @@ public class RerankService {
 
         for (int i = 0; i < queryTerms.length; i++) {
             String term = queryTerms[i];
+            if (term.isEmpty()) {
+                continue;
+            }
             if (content.contains(term)) {
                 matchedTerms++;
                 matchedPositions += (queryTerms.length - i); // 越靠前的词权重越高
@@ -162,6 +176,9 @@ public class RerankService {
         int firstMatchPos = content.length();
 
         for (String term : queryTerms) {
+            if (term.isEmpty()) {
+                continue;
+            }
             int pos = content.indexOf(term);
             if (pos >= 0 && pos < firstMatchPos) {
                 firstMatchPos = pos;
@@ -197,6 +214,9 @@ public class RerankService {
 
         int totalOccurrences = 0;
         for (String term : queryTerms) {
+            if (term.isEmpty()) {
+                continue;
+            }
             int count = 0;
             int pos = 0;
             while ((pos = content.indexOf(term, pos)) != -1) {
@@ -219,9 +239,20 @@ public class RerankService {
      * 简单分词
      */
     private String[] tokenize(String text) {
-        return text.toLowerCase()
+        if (text == null) {
+            return new String[0];
+        }
+        // 必须先 trim：首字符是标点时会被替换成空格，split 会在数组开头留一个空 token，
+        // 而空 token 会让 indexOf("", pos) 永远返回 pos，密度统计陷入死循环。
+        String normalized = text.toLowerCase()
                 .replaceAll("[^\\u4e00-\\u9fa5a-zA-Z0-9\\s]", " ")
-                .split("\\s+");
+                .trim();
+        if (normalized.isBlank()) {
+            return new String[0];
+        }
+        return Arrays.stream(normalized.split("\\s+"))
+                .filter(token -> !token.isBlank())
+                .toArray(String[]::new);
     }
 
     /**
