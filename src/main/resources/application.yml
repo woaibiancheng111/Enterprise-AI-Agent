@@ -19,10 +19,10 @@ spring:
         collection-name: ${QDRANT_COLLECTION_NAME:enterprise-knowledge}
         initialize-schema: true
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3306/enterprise_ai_agent?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=UTF-8}
+    url: ${DB_URL:jdbc:mysql://localhost:3307/enterprise_ai_agent?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=UTF-8}
     driver-class-name: com.mysql.cj.jdbc.Driver
-    username: ${DB_USERNAME:root}
-    password: ${DB_PASSWORD:123456}
+    username: ${DB_USERNAME:enterprise}
+    password: ${DB_PASSWORD:enterprise123}
   sql:
     init:
       mode: always
@@ -91,7 +91,8 @@ knowledge:
 enterprise:
   security:
     jwt:
-      secret: ${JWT_SECRET:enterprise-ai-agent-change-me-in-production}
+      # 不再提供默认值：JWT_SECRET 必须显式配置，缺失则应用启动失败，避免配置缺失导致令牌可被伪造
+      secret: ${JWT_SECRET}
       ttl-seconds: 86400
     # 命中即拒绝，不发起模型调用，敏感内容也就不会进入提示词和日志
     blocked-words: 薪资明细,商业机密,财报数据,高管隐私
