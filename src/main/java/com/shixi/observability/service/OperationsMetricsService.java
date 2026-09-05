@@ -9,6 +9,7 @@ import com.shixi.business.mapper.ReimbursementApplicationMapper;
 import com.shixi.business.mapper.ServiceTicketMapper;
 import com.shixi.business.mapper.ToolCallLogMapper;
 import com.shixi.observability.dto.OperationsMetricsResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +37,7 @@ public class OperationsMetricsService {
     private final ReimbursementApplicationMapper reimbursementApplicationMapper;
     private final Clock clock;
 
+    @Autowired
     public OperationsMetricsService(
             ToolCallLogMapper toolCallMapper,
             ServiceTicketMapper serviceTicketMapper,
