@@ -1,7 +1,6 @@
 package com.shixi.business.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.shixi.business.entity.EmployeeEntity;
 import com.shixi.business.entity.LeaveApplicationEntity;
 import com.shixi.business.entity.LeaveBalanceEntity;
@@ -21,9 +20,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class EmployeeBusinessService {
+
+    private static final java.util.Set<String> SUPPORTED_LEAVE_TYPES =
+            java.util.Set.of("ANNUAL", "SICK", "MARRIAGE", "MATERNITY", "PERSONAL");
 
     private final EmployeeMapper employeeMapper;
     private final LeaveBalanceMapper leaveBalanceMapper;
@@ -106,14 +109,18 @@ public class EmployeeBusinessService {
 
         int days = (int) (endDate.toEpochDay() - startDate.toEpochDay()) + 1;
         String normalizedLeaveType = normalizeCode(leaveType);
+        if (!SUPPORTED_LEAVE_TYPES.contains(normalizedLeaveType)) {
+            return new LeaveApplicationResult(false, "请假类型不支持：" + normalizedLeaveType, null);
+        }
         if (!"PERSONAL".equals(normalizedLeaveType)) {
             LeaveBalanceEntity balance = leaveBalanceMapper.selectById(normalizedEmployeeId);
-            if (balance != null) {
-                int availableDays = availableDays(balance, normalizedLeaveType);
-                if (days > availableDays) {
-                    return new LeaveApplicationResult(false,
-                            "假期余额不足，可用" + availableDays + "天，申请" + days + "天", null);
-                }
+            if (balance == null) {
+                return new LeaveApplicationResult(false, "该员工没有配置假期余额", null);
+            }
+            int availableDays = availableDays(balance, normalizedLeaveType);
+            if (days > availableDays || leaveBalanceMapper.reserve(normalizedEmployeeId, normalizedLeaveType, days) != 1) {
+                return new LeaveApplicationResult(false,
+                        "假期余额不足，可用" + availableDays + "天，申请" + days + "天", null);
             }
         }
 
@@ -258,13 +265,15 @@ public class EmployeeBusinessService {
         if (application == null) {
             throw new IllegalArgumentException("请假申请不存在");
         }
-        applyReview(application.getStatus(), decision, comment);
         String normalizedDecision = normalizeDecision(decision);
-        application.setStatus(normalizedDecision);
-        application.setReviewerId(reviewerId);
-        application.setReviewComment(comment.trim());
-        application.setReviewedAt(LocalDateTime.now());
-        leaveApplicationMapper.updateById(application);
+        applyReview(application.getStatus(), normalizedDecision, comment);
+        if (leaveApplicationMapper.reviewIfPending(application.getApplicationId(), normalizedDecision, reviewerId, comment.trim()) != 1) {
+            throw new IllegalStateException("该申请已被其他审批人处理");
+        }
+        if ("REJECTED".equals(normalizedDecision) && !"PERSONAL".equals(application.getLeaveType())) {
+            leaveBalanceMapper.release(application.getEmployeeId(), application.getLeaveType(), application.getDays());
+        }
+        application = leaveApplicationMapper.selectById(application.getApplicationId());
         return new ReviewResult(true, "请假申请已" + decisionLabel(normalizedDecision), toWorkflowApplication(application));
     }
 
@@ -274,13 +283,12 @@ public class EmployeeBusinessService {
         if (application == null) {
             throw new IllegalArgumentException("报销申请不存在");
         }
-        applyReview(application.getStatus(), decision, comment);
         String normalizedDecision = normalizeDecision(decision);
-        application.setStatus(normalizedDecision);
-        application.setReviewerId(reviewerId);
-        application.setReviewComment(comment.trim());
-        application.setReviewedAt(LocalDateTime.now());
-        reimbursementApplicationMapper.updateById(application);
+        applyReview(application.getStatus(), normalizedDecision, comment);
+        if (reimbursementApplicationMapper.reviewIfPending(application.getApplicationId(), normalizedDecision, reviewerId, comment.trim()) != 1) {
+            throw new IllegalStateException("该申请已被其他审批人处理");
+        }
+        application = reimbursementApplicationMapper.selectById(application.getApplicationId());
         return new ReviewResult(true, "报销申请已" + decisionLabel(normalizedDecision), toWorkflowApplication(application));
     }
 
@@ -295,34 +303,7 @@ public class EmployeeBusinessService {
     }
 
     private String nextApplicationId(String prefix) {
-        List<String> applicationIds = "L".equals(prefix)
-                ? selectLeaveApplicationIds(prefix)
-                : selectReimbursementApplicationIds(prefix);
-        int next = applicationIds.stream()
-                .map(id -> id.replaceAll("\\D", ""))
-                .filter(value -> !value.isBlank())
-                .mapToInt(Integer::parseInt)
-                .max()
-                .orElse(0) + 1;
-        return prefix + String.format("%04d", next);
-    }
-
-    private List<String> selectLeaveApplicationIds(String prefix) {
-        return leaveApplicationMapper.selectList(new QueryWrapper<LeaveApplicationEntity>()
-                        .select("application_id")
-                        .likeRight("application_id", prefix))
-                .stream()
-                .map(LeaveApplicationEntity::getApplicationId)
-                .toList();
-    }
-
-    private List<String> selectReimbursementApplicationIds(String prefix) {
-        return reimbursementApplicationMapper.selectList(new QueryWrapper<ReimbursementApplicationEntity>()
-                        .select("application_id")
-                        .likeRight("application_id", prefix))
-                .stream()
-                .map(ReimbursementApplicationEntity::getApplicationId)
-                .toList();
+        return prefix + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
     }
 
     private String normalizeEmployeeId(String employeeId) {
