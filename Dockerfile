@@ -8,7 +8,8 @@ COPY mvnw pom.xml ./
 COPY src src
 
 # 跳过测试打包，测试建议在 CI 或本地单独执行
-RUN chmod +x ./mvnw && ./mvnw -q -DskipTests package
+# Git worktrees on Windows may provide the wrapper with CRLF line endings.
+RUN sed -i 's/\r$//' ./mvnw && chmod +x ./mvnw && ./mvnw -q -DskipTests package
 
 # 第二阶段：使用更小的 JRE 镜像运行 jar
 FROM eclipse-temurin:21-jre
