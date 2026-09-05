@@ -19,6 +19,8 @@
 - **MCP 集成**：内置企业 MCP 工具服务，可查询服务状态、工具清单，并通过统一接口执行工具调用。
 - **RAG 知识库问答**：混合检索（向量 + BM25 + RRF 重排序），支持查询改写、意图识别、引用来源和流式响应。
 - **JWT 登录与权限控制**：员工、HR、管理员使用独立账号登录，工具调用按账号权限访问真实员工数据。
+- **可观测运营闭环**：新增 HR/Admin 运营看板，按时间窗口聚合工具成功率、工单/审批状态和 Top 工具；指标接口沿用 JWT 权限边界。
+- **事务一致性保障**：请假申请使用数据库条件更新原子预占余额，驳回自动释放；审批使用 `status=PENDING` 条件更新，避免并发审批覆盖。
 - **用户级前端体验**：Vue 3 工作台提供多能力入口、流式回答、知识库上传、MCP 状态展示、处理过程折叠卡片和参考来源折叠卡片。
 - **会话记忆**：基于 Kryo 文件持久化对话历史，支持跨重启的上下文连续性。
 
@@ -37,6 +39,7 @@
 | 知识库管理 | 支持文档列表、上传、删除和动态重载 |
 | 流式输出 | 支持 SSE 流式响应，提升前端交互体验 |
 | 登录权限 | 支持 JWT 登录、当前用户识别、员工数据权限和审计权限控制 |
+| 运营看板 | HR/Admin 查看时间窗口内的工具调用、服务台工单和审批聚合指标 |
 
 ---
 
@@ -88,6 +91,7 @@
 │   │   ├── McpController.java             # MCP 状态、工具和调用接口
 │   │   ├── KnowledgeBaseController.java   # 知识库管理接口
 │   │   └── EnhancedRagController.java     # 增强 RAG 接口
+│   ├── observability/                     # 运营指标 DTO、聚合服务和接口
 │   ├── mcp/
 │   │   ├── EmployeeServiceTools.java      # 员工与业务工具
 │   │   ├── KnowledgeBaseTools.java        # 知识库工具
@@ -294,6 +298,7 @@ Authorization: Bearer <token>
 | POST | `/api/enterprise/tool-chat` | 企业业务工具对话 |
 | GET | `/api/enterprise/chat/stream` | 基础流式对话 |
 | GET | `/api/enterprise/rag-chat/stream` | RAG 流式对话 |
+| GET | `/api/enterprise/metrics?days=7` | HR/Admin 运营指标快照（1-365 天） |
 
 非流式对话接口推荐使用 POST JSON，避免长文本和敏感内容进入 URL。流式接口基于浏览器原生 EventSource，仍使用 GET 查询参数。
 
@@ -516,6 +521,10 @@ GET /api/audit/tool-calls?toolName=applyLeave&limit=20
 - 审计日志会记录真实调用账号的 `user_id`，不再固定为 `system`。
 - 非 `PENDING` 状态申请不能重复审批。
 
+运营指标接口 `GET /api/enterprise/metrics?days=7` 仅允许 HR/Admin 访问，返回工具调用总量/成功率、工单状态、请假与报销审批状态以及 Top 工具排行。前端“运营看板”支持 7/30/90 天窗口切换，指标与审计日志使用同一套权限边界。
+
+请假业务在提交事务中使用带余额条件的原子 `UPDATE` 预占额度，防止并发请求双花余额；驳回时释放预占额度。审批更新使用 `WHERE application_id = ? AND status = 'PENDING'`，并检查影响行数，重复审批返回冲突；申请编号使用随机短 ID，避免全表扫描取最大值造成并发碰撞。
+
 会话记忆隔离：
 
 - 对话历史由 `FileBasedChatMemory` 持久化到 `data/chat-memory/`。
@@ -552,7 +561,7 @@ GET /api/audit/tool-calls?toolName=applyLeave&limit=20
 
 ```bash
 # 后端测试
-./mvnw test
+./mvnw clean test
 
 # 后端编译
 ./mvnw -DskipTests compile
