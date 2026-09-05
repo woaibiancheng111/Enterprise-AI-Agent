@@ -6,6 +6,7 @@ import com.shixi.app.EnterpriseApp;
 import com.shixi.business.entity.ServiceTicketEntity;
 import com.shixi.business.mapper.ServiceTicketMapper;
 import com.shixi.security.CurrentUser;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,8 +35,12 @@ public class ServiceTicketService {
         if (!"READY_TO_SUBMIT".equals(ticket.status())) {
             throw new IllegalArgumentException("只有待提交状态的工单可以提交服务台");
         }
-        if (serviceTicketMapper.selectById(ticket.ticketId()) != null) {
-            throw new IllegalArgumentException("该工单已提交，请勿重复提交");
+        if (ticket.ticketId() == null || ticket.ticketId().isBlank()) {
+            throw new IllegalArgumentException("工单编号不能为空");
+        }
+        ServiceTicketEntity existing = serviceTicketMapper.selectById(ticket.ticketId());
+        if (existing != null) {
+            return alreadySubmitted(ticket, existing.getSubmittedAt());
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -57,7 +62,12 @@ public class ServiceTicketService {
                 now,
                 parseDateTime(ticket.createdAt(), now)
         );
-        serviceTicketMapper.insert(entity);
+        try {
+            serviceTicketMapper.insert(entity);
+        } catch (DuplicateKeyException duplicateKeyException) {
+            // The unique ticket id is the idempotency key. A concurrent retry is already complete.
+            return alreadySubmitted(ticket, now);
+        }
 
         EnterpriseApp.EmployeeTicket submittedTicket = ticket.withStatus("SUBMITTED");
         return new SubmitTicketResult(
@@ -66,6 +76,11 @@ public class ServiceTicketService {
                 submittedTicket,
                 now.toString()
         );
+    }
+
+    private SubmitTicketResult alreadySubmitted(EnterpriseApp.EmployeeTicket ticket, LocalDateTime submittedAt) {
+        LocalDateTime effectiveTime = submittedAt == null ? LocalDateTime.now() : submittedAt;
+        return new SubmitTicketResult(true, "该工单已提交，已保持幂等", ticket.withStatus("SUBMITTED"), effectiveTime.toString());
     }
 
     private LocalDateTime parseDateTime(String value, LocalDateTime defaultValue) {
