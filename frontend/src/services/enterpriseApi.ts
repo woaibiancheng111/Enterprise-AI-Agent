@@ -15,7 +15,8 @@ import type {
   SubmitTicketResponse,
   TicketResponse,
   UserProfile,
-  WorkflowApplicationListResponse
+  WorkflowApplicationListResponse,
+  OperationsMetricsResponse
 } from "../types/enterprise";
 
 const API_BASE_PATH = import.meta.env.VITE_API_BASE_PATH || "/api";
@@ -54,6 +55,11 @@ export async function login(username: string, password: string): Promise<LoginRe
 
 export async function getCurrentUser(): Promise<UserProfile> {
   const { data } = await http.get<UserProfile>("/auth/me");
+  return data;
+}
+
+export async function getOperationsMetrics(days = 7): Promise<OperationsMetricsResponse> {
+  const { data } = await http.get<OperationsMetricsResponse>("/enterprise/metrics", { params: { days } });
   return data;
 }
 

@@ -1,8 +1,5 @@
 <template>
   <div :class="['page', { 'auth-page': !currentUser }]">
-    <div class="bg-orb orb-one"></div>
-    <div class="bg-orb orb-two"></div>
-
     <section v-if="!currentUser" class="panel login-panel">
       <div class="brand login-brand">
         <span class="brand-dot"></span>
@@ -102,6 +99,14 @@
           >
             审批管理
           </button>
+          <button
+            v-if="canManageWorkflow"
+            type="button"
+            :class="['mode-btn', { active: isMetricsMode }]"
+            @click="onSelectMetrics"
+          >
+            运营看板
+          </button>
         </div>
       </section>
 
@@ -136,7 +141,55 @@
         </div>
       </header>
 
-      <section v-if="!isWorkflowMode && !isEmployeeMode" class="team-cockpit">
+      <section v-if="isMetricsMode" class="metrics-panel">
+        <div class="metrics-toolbar">
+          <div>
+            <span class="console-eyebrow">OPERATIONS / OBSERVABILITY</span>
+            <h3>运营指标</h3>
+            <p>{{ metrics?.from || "--" }} 至 {{ metrics?.to || "--" }} · 数据按日历窗口聚合</p>
+          </div>
+          <div class="metrics-actions">
+            <select v-model.number="metricsDays" aria-label="指标时间范围" @change="refreshMetrics">
+              <option :value="7">近 7 天</option>
+              <option :value="30">近 30 天</option>
+              <option :value="90">近 90 天</option>
+            </select>
+            <button type="button" class="secondary-btn" :disabled="metricsLoading" @click="refreshMetrics">
+              {{ metricsLoading ? "刷新中..." : "刷新" }}
+            </button>
+          </div>
+        </div>
+        <p v-if="metricsError" class="workflow-message error">{{ metricsError }}</p>
+        <template v-if="metrics">
+          <div class="metrics-kpis">
+            <article><span>工具调用</span><strong>{{ metrics.toolCalls.total }}</strong><em>{{ formatPercent(metrics.toolCalls.successful, metrics.toolCalls.total) }} 成功</em></article>
+            <article><span>工单处理</span><strong>{{ metrics.tickets.total }}</strong><em>{{ metrics.tickets.byStatus.OPEN || 0 }} 待处理</em></article>
+            <article><span>审批申请</span><strong>{{ metrics.approvals.total }}</strong><em>{{ metrics.approvals.byStatus.PENDING || 0 }} 待审批</em></article>
+            <article><span>失败调用</span><strong class="danger-number">{{ metrics.toolCalls.failed }}</strong><em>需关注异常链路</em></article>
+          </div>
+          <div class="metrics-grid">
+            <section class="metrics-card">
+              <div class="console-section-title"><span>TOP TOOLS</span><strong>工具使用排行</strong></div>
+              <div v-if="metrics.topTools.length" class="tool-ranking">
+                <div v-for="(tool, index) in metrics.topTools" :key="tool.toolName" class="tool-row">
+                  <b>{{ String(index + 1).padStart(2, "0") }}</b><span>{{ tool.toolName }}</span><div class="tool-bar"><i :style="{ width: `${toolBarWidth(tool.total)}%` }"></i></div><strong>{{ tool.total }}</strong><em>{{ formatPercent(tool.successful, tool.total) }}</em>
+                </div>
+              </div>
+              <p v-else class="empty-hint">暂无工具调用数据</p>
+            </section>
+            <section class="metrics-card">
+              <div class="console-section-title"><span>STATUS DISTRIBUTION</span><strong>业务状态</strong></div>
+              <div class="status-summary">
+                <div><span>审批通过</span><strong>{{ metrics.approvals.byStatus.APPROVED || 0 }}</strong></div>
+                <div><span>审批驳回</span><strong>{{ metrics.approvals.byStatus.REJECTED || 0 }}</strong></div>
+                <div><span>工单已关闭</span><strong>{{ (metrics.tickets.byStatus.CLOSED || 0) + (metrics.tickets.byStatus.RESOLVED || 0) }}</strong></div>
+              </div>
+              <div class="metrics-health"><span class="health-dot"></span><div><strong>治理链路正常</strong><p>审计日志持续记录工具与审批操作</p></div></div>
+            </section>
+          </div>
+        </template>
+      </section>
+      <section v-else-if="!isWorkflowMode && !isEmployeeMode" class="team-cockpit">
         <div class="agent-roster">
           <article
             v-for="agent in agentRoster"
@@ -497,7 +550,7 @@
         </div>
       </section>
 
-      <div v-if="!isWorkflowMode && !isEmployeeMode" class="quick-prompts">
+      <div v-if="!isWorkflowMode && !isEmployeeMode && !isMetricsMode" class="quick-prompts">
         <button
           v-for="prompt in quickPrompts"
           :key="prompt"
@@ -509,7 +562,7 @@
         </button>
       </div>
 
-      <div v-if="!isWorkflowMode && !isEmployeeMode" class="message-list" ref="messageListRef">
+      <div v-if="!isWorkflowMode && !isEmployeeMode && !isMetricsMode" class="message-list" ref="messageListRef">
         <article
           v-for="message in messages"
           :key="message.id"
@@ -628,7 +681,7 @@
         </div>
       </div>
 
-      <footer v-if="!isWorkflowMode && !isEmployeeMode" class="chat-input">
+      <footer v-if="!isWorkflowMode && !isEmployeeMode && !isMetricsMode" class="chat-input">
         <textarea
           v-model.trim="inputMessage"
           ref="textareaRef"
@@ -817,6 +870,7 @@ import {
   reviewReimbursementApplication,
   submitLeaveApplication,
   submitServiceTicket,
+  getOperationsMetrics,
   createStreamController
 } from "../services/enterpriseApi";
 import KnowledgeBaseUpload from "../components/KnowledgeBaseUpload.vue";
@@ -830,7 +884,8 @@ import type {
   ReadyCapability,
   TicketResponse,
   UserProfile,
-  WorkflowApplication
+  WorkflowApplication,
+  OperationsMetricsResponse
 } from "../types/enterprise";
 
 const capabilities = CAPABILITIES;
@@ -851,6 +906,11 @@ const mcpTools = ref<McpToolCard[]>([]);
 const currentUser = ref<UserProfile | null>(null);
 const isWorkflowMode = ref(false);
 const isEmployeeMode = ref(false);
+const isMetricsMode = ref(false);
+const metrics = ref<OperationsMetricsResponse | null>(null);
+const metricsDays = ref(7);
+const metricsLoading = ref(false);
+const metricsError = ref("");
 const loginLoading = ref(false);
 const loginError = ref("");
 const loginForm = ref({
@@ -1299,6 +1359,8 @@ function onLogout(): void {
   currentUser.value = null;
   isWorkflowMode.value = false;
   isEmployeeMode.value = false;
+  isMetricsMode.value = false;
+  metrics.value = null;
   chatId.value = "default-user";
   mcpStatus.value = null;
   mcpTools.value = [];
@@ -1313,6 +1375,7 @@ function onLogout(): void {
 function onSelectMode(mode: ReadyCapability): void {
   isWorkflowMode.value = false;
   isEmployeeMode.value = false;
+  isMetricsMode.value = false;
   selectedMode.value = mode;
   if (mode === "mcp") {
     refreshMcpInfo();
@@ -1322,13 +1385,45 @@ function onSelectMode(mode: ReadyCapability): void {
 async function onSelectWorkflow(): Promise<void> {
   isWorkflowMode.value = true;
   isEmployeeMode.value = false;
+  isMetricsMode.value = false;
   await loadWorkflowApplications();
+}
+
+async function onSelectMetrics(): Promise<void> {
+  if (!canManageWorkflow.value) return;
+  isWorkflowMode.value = false;
+  isEmployeeMode.value = false;
+  isMetricsMode.value = true;
+  await refreshMetrics();
 }
 
 async function onSelectEmployeeView(): Promise<void> {
   isWorkflowMode.value = false;
   isEmployeeMode.value = true;
+  isMetricsMode.value = false;
   await refreshEmployeeView();
+}
+
+async function refreshMetrics(): Promise<void> {
+  if (!canManageWorkflow.value) return;
+  metricsLoading.value = true;
+  metricsError.value = "";
+  try {
+    metrics.value = await getOperationsMetrics(metricsDays.value);
+  } catch (error) {
+    metricsError.value = `指标加载失败：${extractErrorMessage(error)}`;
+  } finally {
+    metricsLoading.value = false;
+  }
+}
+
+function formatPercent(successful: number, total: number): string {
+  return total ? `${Math.round((successful / total) * 100)}%` : "0%";
+}
+
+function toolBarWidth(total: number): number {
+  const max = Math.max(...(metrics.value?.topTools || []).map((item) => item.total), 1);
+  return Math.max(6, Math.round((total / max) * 100));
 }
 
 async function loadWorkflowApplications(clearMessage: boolean = true): Promise<void> {
@@ -3077,6 +3172,90 @@ onUnmounted(() => {
   }
 }
 
+.metrics-panel {
+  overflow: auto;
+  padding: 24px;
+  background: #f7f9fc;
+  color: #142033;
+}
+
+.metrics-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 22px;
+}
+
+.metrics-toolbar h3 {
+  margin: 5px 0 4px;
+  color: #142033;
+  font-size: 26px;
+  letter-spacing: 0;
+}
+
+.metrics-toolbar p {
+  margin: 0;
+  color: #718096;
+  font-size: 12px;
+}
+
+.console-eyebrow {
+  color: #2774e6;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+
+.metrics-actions { display: flex; align-items: center; gap: 8px; }
+.metrics-actions select {
+  min-height: 34px;
+  border: 1px solid #d8e0ec;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: white;
+  color: #27364d;
+}
+
+.metrics-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.metrics-kpis article, .metrics-card {
+  border: 1px solid #e0e7f0;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 8px 20px rgba(37, 58, 91, .05);
+}
+
+.metrics-kpis article { padding: 16px; }
+.metrics-kpis span, .metrics-kpis em { display: block; color: #718096; font-size: 11px; font-style: normal; }
+.metrics-kpis strong { display: block; margin: 8px 0 3px; color: #142033; font-size: 28px; }
+.metrics-kpis em { color: #1a9b73; }
+.metrics-kpis .danger-number { color: #d65c5c; }
+
+.metrics-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(280px, .7fr); gap: 12px; }
+.metrics-card { min-height: 240px; padding: 18px; }
+.metrics-card .console-section-title { margin-bottom: 16px; }
+.metrics-card .console-section-title strong { color: #142033; }
+.tool-row { display: grid; grid-template-columns: 26px minmax(110px, 1fr) minmax(80px, 1.2fr) 34px 42px; align-items: center; gap: 8px; min-height: 34px; border-bottom: 1px solid #eef2f7; }
+.tool-row b { color: #9aa8b9; font-size: 11px; }
+.tool-row span, .tool-row strong { color: #36445a; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-row em { color: #1a9b73; font-size: 11px; font-style: normal; text-align: right; }
+.tool-bar { height: 6px; overflow: hidden; border-radius: 4px; background: #edf2f7; }
+.tool-bar i { display: block; height: 100%; border-radius: inherit; background: #4c8df6; }
+.status-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 26px; }
+.status-summary div { padding: 12px; border-radius: 8px; background: #f5f8fc; }
+.status-summary span { display: block; color: #718096; font-size: 11px; }
+.status-summary strong { display: block; margin-top: 7px; color: #142033; font-size: 22px; }
+.metrics-health { display: flex; align-items: center; gap: 10px; border-top: 1px solid #eef2f7; padding-top: 17px; }
+.health-dot { width: 9px; height: 9px; border-radius: 50%; background: #26b487; box-shadow: 0 0 0 4px #dff6ed; }
+.metrics-health strong { color: #26364d; font-size: 13px; }
+.metrics-health p { margin: 3px 0 0; color: #718096; font-size: 11px; }
+
 @media (max-width: 560px) {
   .login-panel,
   .employee-overview,
@@ -3115,5 +3294,12 @@ onUnmounted(() => {
   .ticket-form-grid {
     grid-template-columns: 1fr;
   }
+
+  .metrics-panel { padding: 16px; }
+  .metrics-toolbar { flex-direction: column; }
+  .metrics-actions { width: 100%; }
+  .metrics-actions select, .metrics-actions button { flex: 1; }
+  .metrics-kpis, .metrics-grid { grid-template-columns: 1fr; }
+  .tool-row { grid-template-columns: 24px minmax(85px, 1fr) 74px 28px 38px; }
 }
 </style>

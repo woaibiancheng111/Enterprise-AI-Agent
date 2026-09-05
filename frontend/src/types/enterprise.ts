@@ -227,3 +227,28 @@ export interface EmployeeOverviewResponse {
     total: number;
   };
 }
+
+export interface OperationsMetricsResponse {
+  from: string;
+  to: string;
+  generatedAt: string;
+  toolCalls: OperationsSummary;
+  tickets: OperationsSummary;
+  approvals: OperationsSummary;
+  topTools: ToolUsage[];
+}
+
+export interface OperationsSummary {
+  total: number;
+  successful: number;
+  failed: number;
+  byStatus: Record<string, number>;
+}
+
+export interface ToolUsage {
+  toolName: string;
+  total: number;
+  successful: number;
+  failed: number;
+  successRate: number;
+}
