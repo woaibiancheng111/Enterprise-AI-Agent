@@ -4,6 +4,13 @@
 
 默认控制台统一处理知识问题和业务工具请求；审批、员工管理、服务工单等业务功能收敛在业务后台 `/workspace`。
 
+## 文档入口
+
+- [在本机运行和验证](docs/run-locally.md)：Windows、Maven、前端和 Compose 的启动步骤。
+- [配置参考](docs/configuration.md)：数据库、模型连接与确认队列上限。
+- [请求、确认和审批的边界](docs/architecture.md)：事务、一次性令牌、权限和审计。
+- [排查本地运行问题](docs/troubleshooting.md)：连接失败、鉴权失败和队列 `429`。
+
 ## 核心链路
 
 ```mermaid
@@ -105,7 +112,7 @@ flowchart LR
 ### 环境
 
 - JDK 21+
-- Node.js 18+
+- Node.js 20+
 - Docker Desktop（推荐，用于 MySQL 与 Qdrant）
 - DashScope API Key（生成 RAG 回答时需要）
 
@@ -251,7 +258,7 @@ npm run build
 npm audit --omit=dev
 ```
 
-当前后端测试套件包含 112 个用例，覆盖自然语言默认 RAG、未注册操作拒绝、本人放行、跨员工拒绝、RAG 证据响应、批准工具强绑定、参数不全不虚报成功、假期类型缺失追问、工具层拦截产生 `TOOL_LAYER_DENY` 审计、traceId 贯通工具层审计、重排对标点开头查询的终止保护、写操作确认与取消、错误用户/会话不销毁令牌、令牌过期、一次性消费、确认前重新鉴权和 HTTP 参数校验。
+测试覆盖默认 RAG 路由、权限和审计、写操作确认与取消、确认容量和过期清理、Spring 清理任务注册、HTTP `429`、审批扣减与事务回滚，以及并发审批。运行命令后的实际用例数见 Maven 输出和 `target/surefire-reports`。
 
 ## 设计边界
 

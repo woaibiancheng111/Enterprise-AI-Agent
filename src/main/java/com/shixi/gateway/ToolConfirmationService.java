@@ -2,32 +2,56 @@ package com.shixi.gateway;
 
 import com.shixi.security.CurrentUser;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
 
 @Service
 public class ToolConfirmationService {
 
     private static final int EXPIRATION_MINUTES = 10;
-    private final Map<String, PendingToolCall> pendingCalls = new ConcurrentHashMap<>();
+    private final Map<String, PendingToolCall> pendingCalls = new HashMap<>();
     private final Clock clock;
+    private final int maxPending;
+    private final int maxPerUser;
 
     public ToolConfirmationService() {
         this(Clock.systemDefaultZone());
     }
 
     ToolConfirmationService(Clock clock) {
-        this.clock = clock;
+        this(clock, 1000, 20);
     }
 
-    public PendingToolCall create(CurrentUser user, String message, ToolAccessDecision decision,
+    @Autowired
+    public ToolConfirmationService(@Value("${gateway.confirmation.max-pending:1000}") int maxPending,
+                                   @Value("${gateway.confirmation.max-per-user:20}") int maxPerUser) {
+        this(Clock.systemDefaultZone(), maxPending, maxPerUser);
+    }
+
+    ToolConfirmationService(Clock clock, int maxPending, int maxPerUser) {
+        if (maxPending < 1 || maxPerUser < 1) {
+            throw new IllegalArgumentException("确认队列容量必须大于零");
+        }
+        this.clock = clock;
+        this.maxPending = maxPending;
+        this.maxPerUser = maxPerUser;
+    }
+
+    public synchronized PendingToolCall create(CurrentUser user, String message, ToolAccessDecision decision,
                                   String traceId, String chatId) {
+        removeExpired();
+        long userPending = pendingCalls.values().stream().filter(call -> call.userId().equals(user.userId())).count();
+        if (pendingCalls.size() >= maxPending || userPending >= maxPerUser) {
+            throw new ConfirmationCapacityException("待确认操作过多，请先确认或取消现有操作，或在到期后重试。");
+        }
         String token = UUID.randomUUID().toString();
         PendingToolCall call = new PendingToolCall(
                 token,
@@ -43,22 +67,32 @@ public class ToolConfirmationService {
         return call;
     }
 
-    public Optional<PendingToolCall> consume(String token, CurrentUser user, String chatId) {
+    public synchronized Optional<PendingToolCall> consume(String token, CurrentUser user, String chatId) {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
-        AtomicReference<PendingToolCall> consumed = new AtomicReference<>();
-        pendingCalls.computeIfPresent(token, (ignored, call) -> {
-            if (call.isExpired(clock)) {
-                return null;
-            }
-            if (call.belongsTo(user, chatId)) {
-                consumed.set(call);
-                return null;
-            }
-            return call;
-        });
-        return Optional.ofNullable(consumed.get());
+        PendingToolCall call = pendingCalls.get(token);
+        if (call == null) return Optional.empty();
+        if (call.isExpired(clock)) {
+            pendingCalls.remove(token);
+            return Optional.empty();
+        }
+        if (!call.belongsTo(user, chatId)) return Optional.empty();
+        pendingCalls.remove(token);
+        return Optional.of(call);
+    }
+
+    @Scheduled(fixedDelayString = "${gateway.confirmation.cleanup-delay-ms:60000}")
+    public synchronized void removeExpired() {
+        pendingCalls.values().removeIf(call -> call.isExpired(clock));
+    }
+
+    synchronized int pendingCount() {
+        return pendingCalls.size();
+    }
+
+    public static final class ConfirmationCapacityException extends RuntimeException {
+        public ConfirmationCapacityException(String message) { super(message); }
     }
 
     /**
