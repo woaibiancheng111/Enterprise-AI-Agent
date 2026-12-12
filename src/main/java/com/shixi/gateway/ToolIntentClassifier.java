@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 public class ToolIntentClassifier {
 
     private static final Pattern APPLICATION_ID_PATTERN =
-            Pattern.compile("\\b[LR]\\d{4}\\b", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("\\b[LR](?:[A-F0-9]{30}|\\d{4})\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern LEAVE_DURATION_PATTERN =
             Pattern.compile("(?:请|休)\\s*(?:\\d+|[一二两三四五六七八九十]+)\\s*天");
     private static final Pattern DATE_PATTERN =

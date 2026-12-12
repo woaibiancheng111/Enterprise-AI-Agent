@@ -1,7 +1,6 @@
 package com.shixi.business.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.shixi.business.entity.EmployeeEntity;
 import com.shixi.business.entity.LeaveApplicationEntity;
 import com.shixi.business.entity.LeaveBalanceEntity;
@@ -21,6 +20,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 @Service
 public class EmployeeBusinessService {
@@ -106,8 +107,14 @@ public class EmployeeBusinessService {
 
         int days = (int) (endDate.toEpochDay() - startDate.toEpochDay()) + 1;
         String normalizedLeaveType = normalizeCode(leaveType);
+        if (!Set.of("ANNUAL", "SICK", "MARRIAGE", "MATERNITY", "PERSONAL").contains(normalizedLeaveType)) {
+            return new LeaveApplicationResult(false, "不支持的假期类型", null);
+        }
         if (!"PERSONAL".equals(normalizedLeaveType)) {
             LeaveBalanceEntity balance = leaveBalanceMapper.selectById(normalizedEmployeeId);
+            if (balance == null) {
+                return new LeaveApplicationResult(false, "假期余额尚未配置，请联系 HR", null);
+            }
             if (balance != null) {
                 int availableDays = availableDays(balance, normalizedLeaveType);
                 if (days > availableDays) {
@@ -254,12 +261,20 @@ public class EmployeeBusinessService {
 
     @Transactional
     public ReviewResult reviewLeaveApplication(String applicationId, String decision, String comment, String reviewerId) {
-        LeaveApplicationEntity application = leaveApplicationMapper.selectById(normalizeCode(applicationId));
+        // 行锁一直持有到事务提交，避免并发审批重复扣减或覆盖最终决定。
+        LeaveApplicationEntity application = leaveApplicationMapper.selectForReview(normalizeCode(applicationId));
         if (application == null) {
             throw new IllegalArgumentException("请假申请不存在");
         }
         applyReview(application.getStatus(), decision, comment);
         String normalizedDecision = normalizeDecision(decision);
+        if ("APPROVED".equals(normalizedDecision) && !"PERSONAL".equals(application.getLeaveType())) {
+            int updated = leaveBalanceMapper.deductIfAvailable(
+                    application.getEmployeeId(), application.getLeaveType(), application.getDays());
+            if (updated != 1) {
+                throw new IllegalStateException("假期余额不足或尚未配置，申请保持待审批状态");
+            }
+        }
         application.setStatus(normalizedDecision);
         application.setReviewerId(reviewerId);
         application.setReviewComment(comment.trim());
@@ -270,7 +285,7 @@ public class EmployeeBusinessService {
 
     @Transactional
     public ReviewResult reviewReimbursementApplication(String applicationId, String decision, String comment, String reviewerId) {
-        ReimbursementApplicationEntity application = reimbursementApplicationMapper.selectById(normalizeCode(applicationId));
+        ReimbursementApplicationEntity application = reimbursementApplicationMapper.selectForReview(normalizeCode(applicationId));
         if (application == null) {
             throw new IllegalArgumentException("报销申请不存在");
         }
@@ -295,34 +310,7 @@ public class EmployeeBusinessService {
     }
 
     private String nextApplicationId(String prefix) {
-        List<String> applicationIds = "L".equals(prefix)
-                ? selectLeaveApplicationIds(prefix)
-                : selectReimbursementApplicationIds(prefix);
-        int next = applicationIds.stream()
-                .map(id -> id.replaceAll("\\D", ""))
-                .filter(value -> !value.isBlank())
-                .mapToInt(Integer::parseInt)
-                .max()
-                .orElse(0) + 1;
-        return prefix + String.format("%04d", next);
-    }
-
-    private List<String> selectLeaveApplicationIds(String prefix) {
-        return leaveApplicationMapper.selectList(new QueryWrapper<LeaveApplicationEntity>()
-                        .select("application_id")
-                        .likeRight("application_id", prefix))
-                .stream()
-                .map(LeaveApplicationEntity::getApplicationId)
-                .toList();
-    }
-
-    private List<String> selectReimbursementApplicationIds(String prefix) {
-        return reimbursementApplicationMapper.selectList(new QueryWrapper<ReimbursementApplicationEntity>()
-                        .select("application_id")
-                        .likeRight("application_id", prefix))
-                .stream()
-                .map(ReimbursementApplicationEntity::getApplicationId)
-                .toList();
+        return prefix + UUID.randomUUID().toString().replace("-", "").substring(0, 30).toUpperCase(Locale.ROOT);
     }
 
     private String normalizeEmployeeId(String employeeId) {

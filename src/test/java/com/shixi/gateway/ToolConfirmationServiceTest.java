@@ -11,6 +11,7 @@ import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ToolConfirmationServiceTest {
 
@@ -24,6 +25,54 @@ class ToolConfirmationServiceTest {
             "张三",
             "需要确认"
     );
+
+    @Test
+    void capacityRejectsNewTokensWithoutInvalidatingExistingOnes() {
+        ToolConfirmationService service = new ToolConfirmationService(Clock.systemUTC(), 3, 1);
+        var first = service.create(USER, "申请", WRITE_DECISION, "trace-1", "chat-1");
+        assertThrows(ToolConfirmationService.ConfirmationCapacityException.class,
+                () -> service.create(USER, "申请", WRITE_DECISION, "trace-2", "chat-2"));
+        CurrentUser second = new CurrentUser("U002", "lisi", "E002", "李四", "EMPLOYEE");
+        service.create(second, "申请", WRITE_DECISION, "trace-3", "chat-1");
+        assertEquals(first, service.consume(first.token(), USER, "chat-1").orElseThrow());
+        service.create(USER, "申请", WRITE_DECISION, "trace-4", "chat-1");
+        assertEquals(2, service.pendingCount());
+    }
+
+    @Test
+    void idleCleanupAndNewRequestsReclaimExpiredCapacity() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-07-18T08:00:00Z"), ZoneOffset.UTC);
+        ToolConfirmationService service = new ToolConfirmationService(clock, 1, 1);
+        service.create(USER, "申请", WRITE_DECISION, "trace-1", "chat-1");
+        clock.advance(Duration.ofMinutes(10));
+        service.removeExpired();
+        assertEquals(0, service.pendingCount());
+        service.create(USER, "申请", WRITE_DECISION, "trace-2", "chat-1");
+        clock.advance(Duration.ofMinutes(10));
+        service.create(USER, "申请", WRITE_DECISION, "trace-3", "chat-1");
+        assertEquals(1, service.pendingCount());
+    }
+
+    @Test
+    void concurrentCreationCannotExceedGlobalCapacity() throws Exception {
+        ToolConfirmationService service = new ToolConfirmationService(Clock.systemUTC(), 1, 2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        java.util.concurrent.Callable<Boolean> create = () -> {
+            ready.countDown();
+            assertTrue(start.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            try { service.create(USER, "申请", WRITE_DECISION, "trace", "chat"); return true; }
+            catch (ToolConfirmationService.ConfirmationCapacityException full) { return false; }
+        };
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(create);
+            var second = pool.submit(create);
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            start.countDown();
+            assertTrue(first.get() != second.get());
+        }
+        assertEquals(1, service.pendingCount());
+    }
 
     @Test
     void wrongUserOrChatDoesNotInvalidateToken() {

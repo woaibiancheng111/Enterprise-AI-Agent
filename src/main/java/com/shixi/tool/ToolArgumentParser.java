@@ -27,8 +27,8 @@ public class ToolArgumentParser {
             Pattern.compile("(\\d{4})\\s*年\\s*(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*(?:日|号)?");
     private static final Pattern DAYS = Pattern.compile("(\\d+)\\s*天");
     private static final Pattern CHINESE_DAYS = Pattern.compile("([一二两三四五六七八九十]+)\\s*天");
-    private static final Pattern LEAVE_APPLICATION_ID = Pattern.compile("\\bL\\d{4}\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern REIMBURSEMENT_APPLICATION_ID = Pattern.compile("\\bR\\d{4}\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LEAVE_APPLICATION_ID = Pattern.compile("\\bL(?:[A-F0-9]{30}|\\d{4})\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern REIMBURSEMENT_APPLICATION_ID = Pattern.compile("\\bR(?:[A-F0-9]{30}|\\d{4})\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern MONEY =
             Pattern.compile("(?<![A-Za-z])(?:金额)?\\s*(\\d+(?:\\.\\d+)?)\\s*(?:元|块|rmb|RMB)");
 

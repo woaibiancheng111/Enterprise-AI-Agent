@@ -88,6 +88,12 @@ rag:
 knowledge:
   base-path: ${KNOWLEDGE_BASE_PATH:data/documents}
 
+gateway:
+  confirmation:
+    max-pending: 1000
+    max-per-user: 20
+    cleanup-delay-ms: 60000
+
 enterprise:
   security:
     jwt:
