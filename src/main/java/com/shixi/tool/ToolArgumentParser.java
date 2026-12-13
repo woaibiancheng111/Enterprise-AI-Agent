@@ -2,6 +2,7 @@ package com.shixi.tool;
 
 import org.springframework.stereotype.Component;
 
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -52,18 +53,20 @@ public class ToolArgumentParser {
         if (message == null) {
             return Optional.empty();
         }
-        Matcher isoMatcher = ISO_DATE.matcher(message);
-        if (isoMatcher.find()) {
-            return Optional.of(isoMatcher.group());
-        }
-        Matcher chineseMatcher = CHINESE_DATE.matcher(message);
-        if (chineseMatcher.find()) {
-            LocalDate date = LocalDate.of(
-                    Integer.parseInt(chineseMatcher.group(1)),
-                    Integer.parseInt(chineseMatcher.group(2)),
-                    Integer.parseInt(chineseMatcher.group(3))
-            );
-            return Optional.of(date.format(DATE_FORMATTER));
+        Matcher iso = ISO_DATE.matcher(message);
+        Matcher chinese = CHINESE_DATE.matcher(message);
+        try {
+            if (iso.find()) {
+                return Optional.of(LocalDate.parse(iso.group()).toString());
+            }
+            if (chinese.find()) {
+                return Optional.of(LocalDate.of(
+                        Integer.parseInt(chinese.group(1)),
+                        Integer.parseInt(chinese.group(2)),
+                        Integer.parseInt(chinese.group(3))).toString());
+            }
+        } catch (DateTimeException invalidDate) {
+            return Optional.empty();
         }
         return Optional.empty();
     }
@@ -71,12 +74,13 @@ public class ToolArgumentParser {
     /** 抽取开始日期：绝对日期优先，其次把"今天/明天/后天"按系统当前日期换算成绝对日期。 */
     public Optional<String> extractStartDate(String message) {
         Optional<String> absolute = extractDate(message);
-        if (absolute.isPresent()) {
+        if (absolute.isPresent() || message == null
+                || ISO_DATE.matcher(message).find() || CHINESE_DATE.matcher(message).find()) {
             return absolute;
         }
         // 只有确实出现相对日期词时才去读系统时间，避免为一次注定失败的解析多调一次时间工具
         return RELATIVE_DATES.entrySet().stream()
-                .filter(entry -> message != null && message.contains(entry.getKey()))
+                .filter(entry -> message.contains(entry.getKey()))
                 .max(Map.Entry.comparingByValue())
                 .map(entry -> LocalDate.parse(timeTools.getCurrentDate(), DATE_FORMATTER)
                         .plusDays(entry.getValue())
@@ -90,7 +94,12 @@ public class ToolArgumentParser {
         }
         Matcher matcher = DAYS.matcher(message);
         if (matcher.find()) {
-            return Optional.of(Integer.parseInt(matcher.group(1)));
+            try {
+                int days = Integer.parseInt(matcher.group(1));
+                return days > 0 ? Optional.of(days) : Optional.empty();
+            } catch (NumberFormatException overflow) {
+                return Optional.empty();
+            }
         }
         Matcher chineseMatcher = CHINESE_DAYS.matcher(message);
         if (chineseMatcher.find()) {
@@ -107,7 +116,7 @@ public class ToolArgumentParser {
         Matcher matcher = MONEY.matcher(message);
         while (matcher.find()) {
             double amount = Double.parseDouble(matcher.group(1));
-            if (amount > 0) {
+            if (Double.isFinite(amount) && amount > 0) {
                 return Optional.of(amount);
             }
         }
