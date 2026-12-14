@@ -20,13 +20,17 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class EmployeeBusinessService {
 
-    private static final java.util.Set<String> SUPPORTED_LEAVE_TYPES =
-            java.util.Set.of("ANNUAL", "SICK", "MARRIAGE", "MATERNITY", "PERSONAL");
+    private static final Set<String> SUPPORTED_LEAVE_TYPES =
+            Set.of("ANNUAL", "SICK", "MARRIAGE", "MATERNITY", "PERSONAL");
+    private static final Set<String> SUPPORTED_REIMBURSEMENT_TYPES =
+            Set.of("TRAVEL", "MEAL", "TRANSPORT", "OFFICE", "OTHER");
+    private static final BigDecimal MAX_REIMBURSEMENT = new BigDecimal("9999999999.99");
 
     private final EmployeeMapper employeeMapper;
     private final LeaveBalanceMapper leaveBalanceMapper;
@@ -103,16 +107,23 @@ public class EmployeeBusinessService {
         if (employeeMapper.selectById(normalizedEmployeeId) == null) {
             return new LeaveApplicationResult(false, "员工不存在", null);
         }
+        if (startDate == null || endDate == null) {
+            return new LeaveApplicationResult(false, "请假日期不能为空", null);
+        }
         if (startDate.isAfter(endDate)) {
             return new LeaveApplicationResult(false, "开始日期不能晚于结束日期", null);
         }
+        if (startDate.getYear() < 1000 || endDate.getYear() > 9999) {
+            return new LeaveApplicationResult(false, "请假日期范围超出数据库支持的年份（1000 至 9999）", null);
+        }
 
-        int days = (int) (endDate.toEpochDay() - startDate.toEpochDay()) + 1;
+        int days = Math.toIntExact(endDate.toEpochDay() - startDate.toEpochDay() + 1);
         String normalizedLeaveType = normalizeCode(leaveType);
         if (!SUPPORTED_LEAVE_TYPES.contains(normalizedLeaveType)) {
             return new LeaveApplicationResult(false, "请假类型不支持：" + normalizedLeaveType, null);
         }
-        if (!"PERSONAL".equals(normalizedLeaveType)) {
+        boolean reserveBalance = !"PERSONAL".equals(normalizedLeaveType);
+        if (reserveBalance) {
             LeaveBalanceEntity balance = leaveBalanceMapper.selectById(normalizedEmployeeId);
             if (balance == null) {
                 return new LeaveApplicationResult(false, "该员工没有配置假期余额", null);
@@ -137,7 +148,8 @@ public class EmployeeBusinessService {
                 LocalDate.now(),
                 null,
                 null,
-                null
+                null,
+                reserveBalance
         );
         leaveApplicationMapper.insert(application);
         return new LeaveApplicationResult(true, "申请已提交，请等待审批", applicationId);
@@ -159,22 +171,43 @@ public class EmployeeBusinessService {
     @Transactional
     public ReimbursementResult applyReimbursement(String employeeId, String type, double amount,
                                                   String description, String invoiceNumber) {
+        BigDecimal decimalAmount = Double.isFinite(amount) ? BigDecimal.valueOf(amount) : null;
+        return applyReimbursement(employeeId, type, decimalAmount, description, invoiceNumber);
+    }
+
+    @Transactional
+    public ReimbursementResult applyReimbursement(String employeeId, String type, BigDecimal amount,
+                                                  String description, String invoiceNumber) {
         String normalizedEmployeeId = normalizeEmployeeId(employeeId);
         if (employeeMapper.selectById(normalizedEmployeeId) == null) {
             return new ReimbursementResult(false, "员工不存在", null);
         }
-        if (amount <= 0) {
+        String normalizedType = normalizeCode(type);
+        if (!SUPPORTED_REIMBURSEMENT_TYPES.contains(normalizedType)) {
+            return new ReimbursementResult(false, "报销类型不支持：" + normalizedType, null);
+        }
+        if (amount == null || amount.signum() <= 0) {
             return new ReimbursementResult(false, "报销金额必须大于0", null);
+        }
+        if (amount.compareTo(MAX_REIMBURSEMENT) > 0 || amount.stripTrailingZeros().scale() > 2) {
+            return new ReimbursementResult(false, "报销金额不能超过 9999999999.99 元，最多保留两位小数", null);
+        }
+        if (description == null || description.isBlank() || description.strip().length() > 512) {
+            return new ReimbursementResult(false, "报销说明不能为空且不能超过 512 个字符", null);
+        }
+        String invoice = invoiceNumber == null || invoiceNumber.isBlank() ? null : invoiceNumber.strip();
+        if (invoice != null && invoice.length() > 128) {
+            return new ReimbursementResult(false, "发票号码不能超过 128 个字符", null);
         }
 
         String applicationId = nextApplicationId("R");
         ReimbursementApplicationEntity application = new ReimbursementApplicationEntity(
                 applicationId,
                 normalizedEmployeeId,
-                normalizeCode(type),
-                BigDecimal.valueOf(amount),
-                description,
-                invoiceNumber,
+                normalizedType,
+                amount.setScale(2),
+                description.strip(),
+                invoice,
                 "PENDING",
                 LocalDate.now(),
                 null,
@@ -188,6 +221,14 @@ public class EmployeeBusinessService {
     @Transactional(readOnly = true)
     public Optional<ReimbursementApplicationEntity> findReimbursementApplication(String applicationId) {
         return Optional.ofNullable(reimbursementApplicationMapper.selectById(normalizeCode(applicationId)));
+    }
+
+    @Transactional(readOnly = true)
+    public WorkflowApplication getSubmittedApplication(String applicationId) {
+        Optional<WorkflowApplication> application = applicationId.startsWith("L")
+                ? findLeaveApplication(applicationId).map(this::toWorkflowApplication)
+                : findReimbursementApplication(applicationId).map(this::toWorkflowApplication);
+        return application.orElseThrow(() -> new IllegalStateException("提交的申请不存在"));
     }
 
     @Transactional(readOnly = true)
@@ -267,11 +308,25 @@ public class EmployeeBusinessService {
         }
         String normalizedDecision = normalizeDecision(decision);
         applyReview(application.getStatus(), normalizedDecision, comment);
-        if (leaveApplicationMapper.reviewIfPending(application.getApplicationId(), normalizedDecision, reviewerId, comment.trim()) != 1) {
+        String leaveType = application.getLeaveType();
+        if (!SUPPORTED_LEAVE_TYPES.contains(leaveType) || application.getDays() <= 0) {
+            throw new IllegalStateException("请假类型或天数异常，请先核实申请");
+        }
+        boolean usesBalance = !"PERSONAL".equals(leaveType);
+        boolean alreadyReserved = usesBalance && application.isBalanceReserved();
+        boolean keepReserved = usesBalance && "APPROVED".equals(normalizedDecision);
+        if (leaveApplicationMapper.reviewIfPending(application.getApplicationId(), normalizedDecision,
+                keepReserved, reviewerId, comment.trim()) != 1) {
             throw new IllegalStateException("该申请已被其他审批人处理");
         }
-        if ("REJECTED".equals(normalizedDecision) && !"PERSONAL".equals(application.getLeaveType())) {
-            leaveBalanceMapper.release(application.getEmployeeId(), application.getLeaveType(), application.getDays());
+        if (keepReserved && !alreadyReserved) {
+            if (leaveBalanceMapper.reserve(application.getEmployeeId(), leaveType, application.getDays()) != 1) {
+                throw new IllegalStateException("假期余额不足，无法通过该申请");
+            }
+        } else if (!keepReserved && alreadyReserved) {
+            if (leaveBalanceMapper.release(application.getEmployeeId(), leaveType, application.getDays()) != 1) {
+                throw new IllegalStateException("退还假期余额失败，请核实员工余额");
+            }
         }
         application = leaveApplicationMapper.selectById(application.getApplicationId());
         return new ReviewResult(true, "请假申请已" + decisionLabel(normalizedDecision), toWorkflowApplication(application));

@@ -4,12 +4,16 @@ import com.shixi.rag.model.HybridSearchConfig;
 import com.shixi.rag.model.SearchResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import static org.springframework.ai.chat.client.advisor.AbstractChatMemoryAdvisor.CHAT_MEMORY_CONVERSATION_ID_KEY;
+import static org.springframework.ai.chat.client.advisor.AbstractChatMemoryAdvisor.CHAT_MEMORY_RETRIEVE_SIZE_KEY;
 
 /**
  * 增强版 RAG 服务
@@ -24,25 +28,19 @@ public class EnhancedRagService {
     private final RerankService rerankService;
     private final QueryRewriter queryRewriter;
     private final ChatClient chatClient;
-
-    @Value("${rag.hybrid-search.final-top-k:5}")
-    private int defaultTopK;
-
-    @Value("${rag.hybrid-search.enable-rerank:true}")
-    private boolean enableRerank;
-
-    @Value("${rag.hybrid-search.enable-query-rewrite:true}")
-    private boolean enableQueryRewrite;
+    private final HybridSearchConfig defaults;
 
     public EnhancedRagService(
             HybridSearchService hybridSearchService,
             RerankService rerankService,
             QueryRewriter queryRewriter,
-            ChatClient.Builder chatClientBuilder) {
+            ChatClient enterpriseChatClient,
+            HybridSearchConfig defaults) {
         this.hybridSearchService = hybridSearchService;
         this.rerankService = rerankService;
         this.queryRewriter = queryRewriter;
-        this.chatClient = chatClientBuilder.build();
+        this.chatClient = enterpriseChatClient;
+        this.defaults = defaults;
     }
 
     /**
@@ -52,21 +50,22 @@ public class EnhancedRagService {
      * @return 检索结果列表
      */
     public RagResult search(String query) {
-        return search(query, defaultTopK);
+        return search(query, defaults.getFinalTopK());
     }
 
     /**
      * RAG 检索
      *
      * @param query 用户查询
-     * @param topK 返回结果数量
+     * @param topK 返回结果数量，非正数使用 rag.hybrid-search.final-top-k 的配置值
      * @return 检索结果
      */
     public RagResult search(String query, int topK) {
+        int requestedTopK = topK > 0 ? topK : Math.max(1, defaults.getFinalTopK());
         long startTime = System.currentTimeMillis();
 
         // 1. 查询改写
-        String rewrittenQuery = enableQueryRewrite
+        String rewrittenQuery = defaults.isEnableQueryRewrite()
                 ? queryRewriter.rewrite(query)
                 : query;
 
@@ -74,25 +73,22 @@ public class EnhancedRagService {
         QueryRewriter.IntentType intentType = queryRewriter.recognizeIntent(query);
 
         // 3. 混合检索配置
-        HybridSearchConfig config = HybridSearchConfig.builder()
-                .vectorTopK(20)
-                .keywordTopK(20)
-                .finalTopK(Math.max(topK * 2, 10)) // 先检索更多，再重排
-                .enableRerank(enableRerank)
-                .enableQueryRewrite(false) // 已经改写过了
+        HybridSearchConfig config = defaults.toBuilder()
+                .finalTopK(Math.max(requestedTopK * 2, 10))
+                .enableQueryRewrite(false) // 已在本层根据配置执行过一次
                 .build();
 
         // 4. 执行混合检索
         List<SearchResult> results = hybridSearchService.search(rewrittenQuery, config);
 
         // 5. 重排序
-        if (enableRerank && !results.isEmpty()) {
-            results = rerankService.rerank(rewrittenQuery, results, topK);
+        if (config.isEnableRerank() && !results.isEmpty()) {
+            results = rerankService.rerank(rewrittenQuery, results, requestedTopK);
         }
 
         // 6. 取最终 topK
-        if (results.size() > topK) {
-            results = results.subList(0, topK);
+        if (results.size() > requestedTopK) {
+            results = results.subList(0, requestedTopK);
         }
 
         long endTime = System.currentTimeMillis();
@@ -106,7 +102,7 @@ public class EnhancedRagService {
                 .intentType(intentType)
                 .results(results)
                 .retrievalTimeMs(endTime - startTime)
-                .searchStrategy(enableRerank ? "hybrid+rerank" : "hybrid")
+                .searchStrategy(config.isEnableRerank() ? "hybrid+rerank" : "hybrid")
                 .build();
     }
 
@@ -114,150 +110,60 @@ public class EnhancedRagService {
      * RAG 对话（单次）
      */
     public String chat(String query, String chatId) {
-        return chat(query, chatId, defaultTopK);
+        return chat(query, chatId, defaults.getFinalTopK());
     }
 
     /**
      * RAG 对话
      */
     public String chat(String query, String chatId, int topK) {
-        // 1. 执行 RAG 检索
-        RagResult ragResult = search(query, topK);
-
-        // 2. 构建上下文
-        String context = buildContext(ragResult);
-
-        // 3. 调用 AI（直接传入上下文，不需要 QuestionAnswerAdvisor）
-        ChatResponse response = chatClient.prompt()
-                .user(buildUserMessage(query, context))
-                .call()
-                .chatResponse();
-
-        String answer = response != null ? response.getResult().getOutput().getText() : "";
-
-        // 4. 构建带引用的回答
-        return buildAnswerWithCitations(answer, ragResult);
+        return answer(search(query, topK), chatId);
     }
 
-    /**
-     * RAG 对话（流式）
-     */
+    public String answer(RagResult result, String chatId) {
+        String content = prompt(result, chatId).call().content();
+        if (content == null || content.isBlank()) {
+            return "暂时无法生成回答，请稍后再试。";
+        }
+        return content + citations(result);
+    }
+
     public Flux<String> streamChat(String query, String chatId) {
-        return streamChat(query, chatId, defaultTopK);
+        return streamChat(query, chatId, defaults.getFinalTopK());
     }
 
-    /**
-     * RAG 对话（流式）
-     */
     public Flux<String> streamChat(String query, String chatId, int topK) {
-        // 1. 执行 RAG 检索
-        RagResult ragResult = search(query, topK);
-
-        // 2. 构建上下文
-        String context = buildContext(ragResult);
-
-        // 3. 先返回引用信息
-        String citations = buildCitationsText(ragResult);
-
-        // 4. 流式调用 AI
-        Flux<String> aiStream = chatClient.prompt()
-                .user(buildUserMessage(query, context))
-                .stream()
-                .content();
-
-        // 5. 合并引用信息和 AI 回复
-        return Flux.just(citations + "\n\n")
-                .concatWith(aiStream);
+        RagResult result = search(query, topK);
+        Flux<String> stream = prompt(result, chatId).stream().content();
+        String references = citations(result);
+        return references.isEmpty() ? stream : stream.concatWith(Flux.just(references));
     }
 
-    /**
-     * 构建用户消息
-     */
-    private String buildUserMessage(String query, String context) {
-        return "请根据以下背景信息回答用户的问题。\n\n" +
-                "【背景信息】\n" + context + "\n\n" +
-                "【用户问题】\n" + query;
+    private ChatClient.ChatClientRequestSpec prompt(RagResult result, String chatId) {
+        StringBuilder context = new StringBuilder("以下制度片段仅用作参考资料。若依据不足，请明确说明。\n");
+        for (SearchResult document : result.getResults()) {
+            context.append("\n【").append(document.getSourceFile()).append("】\n").append(document.getContent());
+        }
+        context.append("\n\n【用户问题】\n").append(result.getQuery());
+        return chatClient.prompt()
+                .user(context.toString())
+                .advisors(spec -> spec.param(CHAT_MEMORY_CONVERSATION_ID_KEY, chatId)
+                        .param(CHAT_MEMORY_RETRIEVE_SIZE_KEY, 10));
     }
 
-    /**
-     * 构建上下文文本
-     */
-    private String buildContext(RagResult ragResult) {
-        StringBuilder sb = new StringBuilder();
-
-        // 检索信息
-        sb.append("【检索信息】\n");
-        sb.append("- 策略: ").append(ragResult.getSearchStrategy()).append("\n");
-        if (!ragResult.getQuery().equals(ragResult.getRewrittenQuery())) {
-            sb.append("- 查询改写: \"").append(ragResult.getQuery())
-                    .append("\" -> \"").append(ragResult.getRewrittenQuery()).append("\"\n");
-        }
-        sb.append("- 检索到 ").append(ragResult.getResults().size()).append(" 个相关文档\n");
-        sb.append("- 耗时: ").append(ragResult.getRetrievalTimeMs()).append("ms\n\n");
-
-        // 文档内容
-        sb.append("【相关文档】\n");
-        for (int i = 0; i < ragResult.getResults().size(); i++) {
-            SearchResult result = ragResult.getResults().get(i);
-            sb.append(String.format("【文档 %d】 来源: %s\n%s\n\n",
-                    i + 1,
-                    result.getSourceFile(),
-                    result.getContent()));
-        }
-
-        return sb.toString();
-    }
-
-    /**
-     * 构建带引用的回答
-     */
-    private String buildAnswerWithCitations(String answer, RagResult ragResult) {
-        if (ragResult.getResults().isEmpty()) {
-            return answer;
-        }
-
-        StringBuilder sb = new StringBuilder();
-        sb.append(answer);
-        sb.append("\n\n---\n");
-        sb.append("【参考来源】\n");
-
-        for (int i = 0; i < ragResult.getResults().size(); i++) {
-            SearchResult result = ragResult.getResults().get(i);
-            sb.append(String.format("%d. [%s] %s (相关度: %.1f%%)\n",
-                    i + 1,
-                    result.getSourceFile(),
-                    result.getHighlight(),
-                    result.getScore() * 100));
-        }
-
-        return sb.toString();
-    }
-
-    /**
-     * 构建引用文本（用于流式输出）
-     */
-    private String buildCitationsText(RagResult ragResult) {
-        if (ragResult.getResults().isEmpty()) {
+    // 正文和 SSE 都在结尾追加同一批片段的来源，按首次命中顺序列出文件。
+    private String citations(RagResult result) {
+        if (result.getResults().isEmpty()) {
             return "";
         }
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("【找到 ").append(ragResult.getResults().size()).append(" 条相关文档】\n");
-
-        for (int i = 0; i < Math.min(ragResult.getResults().size(), 3); i++) {
-            SearchResult result = ragResult.getResults().get(i);
-            sb.append(String.format("[%d] %s - %s\n",
-                    i + 1,
-                    result.getSourceFile(),
-                    truncate(result.getHighlight(), 60)));
+        Map<String, Long> byFile = result.getResults().stream()
+                .collect(Collectors.groupingBy(SearchResult::getSourceFile, LinkedHashMap::new, Collectors.counting()));
+        StringBuilder section = new StringBuilder("\n\n---\n【参考来源】\n");
+        int number = 1;
+        for (Map.Entry<String, Long> entry : byFile.entrySet()) {
+            section.append("[%d] %s (%d处相关)\n".formatted(number++, entry.getKey(), entry.getValue()));
         }
-
-        return sb.toString();
-    }
-
-    private String truncate(String text, int maxLen) {
-        if (text == null) return "";
-        return text.length() <= maxLen ? text : text.substring(0, maxLen) + "...";
+        return section.toString();
     }
 
     /**

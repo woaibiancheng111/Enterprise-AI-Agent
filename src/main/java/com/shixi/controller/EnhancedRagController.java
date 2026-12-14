@@ -57,7 +57,7 @@ public class EnhancedRagController {
             @Parameter(description = "会话ID")
             @RequestParam(defaultValue = "default-user") String chatId,
             @Parameter(description = "返回结果数量")
-            @RequestParam(defaultValue = "5") int topK) {
+            @RequestParam(defaultValue = "0") int topK) {
 
         String scopedChatId = conversationIdResolver.resolve(chatId);
         log.info("增强版 RAG 对话: message={}, chatId={}, topK={}", message, scopedChatId, topK);
@@ -100,7 +100,7 @@ public class EnhancedRagController {
             @Parameter(description = "会话ID")
             @RequestParam(defaultValue = "default-user") String chatId,
             @Parameter(description = "返回结果数量")
-            @RequestParam(defaultValue = "5") int topK) {
+            @RequestParam(defaultValue = "0") int topK) {
 
         String scopedChatId = conversationIdResolver.resolve(chatId);
         log.info("增强版 RAG 流式对话: message={}, chatId={}, topK={}", message, scopedChatId, topK);
@@ -129,7 +129,7 @@ public class EnhancedRagController {
             @Parameter(description = "查询内容")
             @RequestParam String query,
             @Parameter(description = "返回结果数量")
-            @RequestParam(defaultValue = "5") int topK) {
+            @RequestParam(defaultValue = "0") int topK) {
 
         log.info("知识库检索: query={}, topK={}", query, topK);
 
@@ -224,7 +224,7 @@ public class EnhancedRagController {
     public record RagChatRequest(String message, String chatId, Integer topK) {
 
         public int topKOrDefault() {
-            return topK == null || topK <= 0 ? 5 : topK;
+            return topK == null ? 0 : topK;
         }
     }
 }

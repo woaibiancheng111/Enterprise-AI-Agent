@@ -4,14 +4,14 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.util.List;
+import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * 混合检索配置
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
+@ConfigurationProperties("rag.hybrid-search")
 @NoArgsConstructor
 @AllArgsConstructor
 public class HybridSearchConfig {

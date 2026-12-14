@@ -54,13 +54,15 @@ public class EnterpriseController {
     }
 
     @GetMapping("/rag-chat")
-    public String ragChat(@RequestParam String message, @RequestParam(defaultValue = "default-user") String chatId) {
-        return enterpriseApp.doChatWithKnowledgeBase(message, resolveChatId(chatId));
+    public String ragChat(@RequestParam String message,
+                          @RequestParam(defaultValue = "default-user") String chatId,
+                          @RequestParam(defaultValue = "0") int topK) {
+        return enterpriseApp.doChatWithKnowledgeBase(message, resolveChatId(chatId), topK);
     }
 
     @PostMapping("/rag-chat")
     public String ragChat(@RequestBody ChatRequest request) {
-        return enterpriseApp.doChatWithKnowledgeBase(request.message(), resolveChatId(request.chatId()));
+        return enterpriseApp.doChatWithKnowledgeBase(request.message(), resolveChatId(request.chatId()), request.topKOrDefault());
     }
 
     @GetMapping("/ticket")
@@ -96,7 +98,7 @@ public class EnterpriseController {
     public DigitalTeamService.DigitalTeamResponse teamChat(
             @RequestParam String message,
             @RequestParam(defaultValue = "default-user") String chatId,
-            @RequestParam(defaultValue = "5") int topK) {
+            @RequestParam(defaultValue = "0") int topK) {
         return digitalTeamService.process(message, resolveChatId(chatId), topK);
     }
 
@@ -128,7 +130,7 @@ public class EnterpriseController {
     public Flux<ServerSentEvent<String>> ragChatStream(
             @RequestParam String message,
             @RequestParam(defaultValue = "default-user") String chatId,
-            @RequestParam(defaultValue = "5") int topK) {
+            @RequestParam(defaultValue = "0") int topK) {
         return enterpriseApp.streamChatWithKnowledgeBaseWithCitations(message, resolveChatId(chatId), topK)
                 .map(content -> ServerSentEvent.<String>builder()
                         .id("1")
@@ -165,7 +167,7 @@ public class EnterpriseController {
     public record ChatRequest(String message, String chatId, Integer topK) {
 
         public int topKOrDefault() {
-            return topK == null || topK <= 0 ? 5 : topK;
+            return topK == null ? 0 : topK;
         }
     }
 }

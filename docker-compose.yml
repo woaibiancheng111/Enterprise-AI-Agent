@@ -2,7 +2,6 @@ services:
   # MySQL 业务数据库：存储员工、账号、请假、报销和审计数据
   mysql:
     image: mysql:8.4
-    container_name: enterprise-ai-agent-mysql
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: enterprise_ai_agent
@@ -21,21 +20,34 @@ services:
       - mysql-data:/var/lib/mysql
     healthcheck:
       # 等 MySQL 真正可用后再启动后端
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} --silent"]
-      interval: 10s
+      test: ["CMD-SHELL", 'MYSQL_PWD="$${MYSQL_PASSWORD}" mysql -h 127.0.0.1 -u "$${MYSQL_USER}" "$${MYSQL_DATABASE}" -e "SELECT 1"']
+      interval: 5s
       timeout: 5s
       retries: 20
 
   # Qdrant 向量数据库：持久化企业知识库向量索引
   qdrant:
     image: qdrant/qdrant:v1.9.1
-    container_name: enterprise-ai-agent-qdrant
     restart: unless-stopped
     ports:
       - "${QDRANT_HTTP_PORT:-6333}:6333"
       - "${QDRANT_GRPC_PORT:-6334}:6334"
     volumes:
       - qdrant-data:/qdrant/storage
+    healthcheck:
+      # 官方镜像自带 Bash，直接请求 Qdrant 的 HTTP 就绪端点。
+      test:
+        - CMD
+        - /bin/bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/6333
+          printf 'GET /readyz HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          read -r protocol status reason <&3
+          test "$$status" = 200
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   # Spring Boot 后端：提供 AI 对话、RAG、MCP、审批和鉴权接口
   backend:
@@ -43,20 +55,19 @@ services:
       context: .
       dockerfile: Dockerfile
     image: enterprise-ai-agent-backend:latest
-    container_name: enterprise-ai-agent-backend
     restart: unless-stopped
     depends_on:
       mysql:
         condition: service_healthy
       qdrant:
-        condition: service_started
+        condition: service_healthy
     environment:
       # docker profile 只作为容器运行标识，配置仍主要来自 application.yml 和环境变量
       SPRING_PROFILES_ACTIVE: docker
       # DashScope API Key，必须在 .env 中配置
-      SPRING_AI_DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
+      SPRING_AI_DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       # 后端连接 compose 内部的 mysql 服务名
-      DB_URL: jdbc:mysql://mysql:3306/enterprise_ai_agent?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+      DB_URL: jdbc:mysql://mysql:3306/enterprise_ai_agent?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=UTF-8
       DB_USERNAME: ${MYSQL_USER:-enterprise}
       DB_PASSWORD: ${MYSQL_PASSWORD:-change-me-db-password}
       # JWT 签名密钥，生产环境必须替换为足够长的随机字符串
@@ -66,13 +77,14 @@ services:
       # 后端通过 gRPC 连接 compose 内部的 qdrant 服务
       QDRANT_HOST: qdrant
       QDRANT_PORT: 6334
+      QDRANT_COLLECTION_NAME: ${QDRANT_COLLECTION_NAME:-enterprise-knowledge}
       TZ: Asia/Shanghai
     ports:
       # 可选暴露后端端口；前端容器会通过内部网络访问后端
       - "${BACKEND_PORT:-8123}:8123"
     volumes:
-      # 持久化用户上传的知识库文档
       - knowledge-data:/app/data/documents
+      - chat-memory:/app/data/chat-memory
 
   # Vue 前端：Nginx 托管静态页面，并把 /api 代理到后端
   frontend:
@@ -83,10 +95,10 @@ services:
         # 前端请求统一走同域 /api，避免浏览器跨域问题
         VITE_API_BASE_PATH: /api
     image: enterprise-ai-agent-frontend:latest
-    container_name: enterprise-ai-agent-frontend
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       # 对外访问入口，生产环境通常只开放这个端口或接入 443 HTTPS
       - "${FRONTEND_PORT:-80}:80"
@@ -98,3 +110,5 @@ volumes:
   qdrant-data:
   # 知识库上传文件数据卷
   knowledge-data:
+  # 会话历史由 FileBasedChatMemory 保存
+  chat-memory:

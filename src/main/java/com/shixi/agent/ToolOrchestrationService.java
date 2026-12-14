@@ -3,12 +3,15 @@ package com.shixi.agent;
 import com.shixi.mcp.EmployeeServiceTools;
 import com.shixi.mcp.KnowledgeBaseTools;
 import com.shixi.mcp.TimeTools;
+import com.shixi.rag.service.QueryRewriter;
 import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
 
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -24,17 +27,20 @@ import java.util.regex.Pattern;
 @Service
 public class ToolOrchestrationService {
 
-    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-    private static final Pattern EMPLOYEE_ID_PATTERN = Pattern.compile("\\bE\\d{3}\\b", Pattern.CASE_INSENSITIVE);
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ISO_LOCAL_DATE;
+    private static final Pattern EMPLOYEE_ID_PATTERN = Pattern.compile("(?<![A-Za-z0-9])E\\d{3}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE);
     private static final Pattern DATE_PATTERN = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern CHINESE_DATE_PATTERN = Pattern.compile("(\\d{4})\\s*年\\s*(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*(?:日|号)?");
-    private static final Pattern DAYS_PATTERN = Pattern.compile("(\\d+)\\s*天");
-    private static final Pattern CHINESE_DAYS_PATTERN = Pattern.compile("([一二两三四五六七八九十]+)\\s*天");
+    // 先匹配完整数字，避免把 1.5 天、-80 元中的末尾数字当成有效申请值。
+    private static final String QUANTITY = "(?<![A-Za-z\\d.．])((?:[负−－-]\\s*)?\\d+(?:[.,，．]\\d+)*)\\s*";
+    private static final Pattern DAYS_PATTERN = Pattern.compile(QUANTITY + "天(?!半)");
+    private static final Pattern CHINESE_DAYS_PATTERN = Pattern.compile("([一二两三四五六七八九十]+)\\s*天(?!半)");
     private static final Pattern LEAVE_APPLICATION_PATTERN = Pattern.compile("[申请办理].*假|请假|休假|年假|病假|事假|婚假|产假|请\\s*\\d+\\s*天|休\\s*\\d+\\s*天|请[一二两三四五六七八九十]+天|休[一二两三四五六七八九十]+天");
     private static final Pattern LEAVE_DURATION_PATTERN = Pattern.compile("(?:请|休)\\s*(?:\\d+|[一二两三四五六七八九十]+)\\s*天");
-    private static final Pattern LEAVE_STATUS_PATTERN = Pattern.compile("\\bL\\d{4}\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern REIMBURSEMENT_STATUS_PATTERN = Pattern.compile("\\bR\\d{4}\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern MONEY_PATTERN = Pattern.compile("(?<![A-Za-z])(?:金额)?\\s*(\\d+(?:\\.\\d+)?)\\s*(?:元|块|rmb|RMB)");
+    private static final Pattern LEAVE_STATUS_PATTERN = Pattern.compile("(?<![A-Za-z0-9])L(?:\\d{4}|[0-9A-F]{12})(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE);
+    private static final Pattern REIMBURSEMENT_STATUS_PATTERN = Pattern.compile("(?<![A-Za-z0-9])R(?:\\d{4}|[0-9A-F]{12})(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MONEY_PATTERN = Pattern.compile(QUANTITY + "(?:元|块|rmb)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MONEY_FORMAT = Pattern.compile("(?:\\d+|\\d{1,3}(?:,\\d{3})+)(?:\\.\\d{1,2}0*)?");
     private static final Pattern NAME_BEFORE_BUSINESS_WORD_PATTERN = Pattern.compile(
             "([\\u4e00-\\u9fa5]{2,4})(?:的)?(?:假期|年假|病假|事假|婚假|产假|余额|基本信息|员工信息|个人资料|员工资料|报销|请假)"
     );
@@ -54,72 +60,118 @@ public class ToolOrchestrationService {
     }
 
     public Optional<String> tryHandle(String message) {
+        return tryHandleWithResult(message).map(ToolResult::content);
+    }
+
+    Optional<ToolResult> tryHandleWithResult(String message) {
         return tryHandle(message, true);
     }
 
     public Optional<String> tryHandleBusinessOperation(String message) {
-        return tryHandle(message, false);
+        return tryHandle(message, false).map(ToolResult::content);
     }
 
-    public boolean isBusinessOperationIntent(String message) {
+    record ToolResult(String selectedTool, String content) {
+        static ToolResult prompt(String text) {
+            return new ToolResult(null, text);
+        }
+    }
+
+    private enum ToolIntent {
+        STATUS, BALANCE, EMPLOYEE_INFO, LEAVE, REIMBURSEMENT, SKIP_SUBMISSION, TIME, KNOWLEDGE, NONE
+    }
+
+    public boolean isToolIntent(String message) {
+        ToolIntent intent = classify(message);
+        return intent != ToolIntent.NONE && intent != ToolIntent.KNOWLEDGE;
+    }
+
+    private ToolIntent classify(String message) {
         if (message == null || message.isBlank()) {
-            return false;
+            return ToolIntent.NONE;
         }
-        String normalized = message.toLowerCase(Locale.ROOT);
-        return isLeaveApplicationIntent(message, normalized)
-                || containsAny(normalized, "报销", "发票", "交通费", "差旅", "餐费");
+        if (QueryRewriter.requestsTicket(message) || QueryRewriter.requestsHumanSupport(message)
+                || QueryRewriter.isExplicitFeedbackRequest(message)) {
+            return ToolIntent.NONE;
+        }
+        boolean expense = containsAny(message, "报销", "发票", "交通费", "差旅", "餐费");
+        boolean leave = LEAVE_APPLICATION_PATTERN.matcher(message).find();
+        boolean hasApplicationId = LEAVE_STATUS_PATTERN.matcher(message).find() || REIMBURSEMENT_STATUS_PATTERN.matcher(message).find();
+        if ((leave || expense || hasApplicationId) && QueryRewriter.declinesSubmission(message)
+                && !QueryRewriter.isPolicyQuery(message)) {
+            return ToolIntent.SKIP_SUBMISSION;
+        }
+        if (hasApplicationId) {
+            return ToolIntent.STATUS;
+        }
+        if (QueryRewriter.isLeaveBalanceQuery(message)) {
+            return ToolIntent.BALANCE;
+        }
+        if (isEmployeeInfoIntent(message) && !containsAny(message, "制度", "规定", "流程", "政策", "材料")) {
+            return ToolIntent.EMPLOYEE_INFO;
+        }
+        if (containsAny(message, "知识库", "制度", "政策", "流程", "规定", "规则")
+                || ((leave || expense) && QueryRewriter.isPolicyQuery(message))) {
+            return ToolIntent.KNOWLEDGE;
+        }
+        if ((leave || expense) && QueryRewriter.isStatusQuery(message)) {
+            return ToolIntent.STATUS;
+        }
+        if (leave && isLeaveApplicationIntent(message)) {
+            return ToolIntent.LEAVE;
+        }
+        boolean delegatedReimbursement = message.contains("报销")
+                && containsAny(message, "帮员工", "替员工", "给员工", "为员工", "代办");
+        if (delegatedReimbursement || (expense && containsAny(message,
+                "申请", "提交", "帮我报", "替我报", "给我报", "我要报", "我想报", "我报销"))) {
+            return ToolIntent.REIMBURSEMENT;
+        }
+        if (!leave && !expense && containsAny(message, "星期", "工作日", "月底", "日期", "几点", "几号", "当前时间", "现在时间")) {
+            return ToolIntent.TIME;
+        }
+        return leave || expense ? ToolIntent.KNOWLEDGE : ToolIntent.NONE;
     }
 
-    private Optional<String> tryHandle(String message, boolean includeUtilityFallbacks) {
-        if (message == null || message.isBlank()) {
-            return Optional.empty();
+    private Optional<ToolResult> tryHandle(String message, boolean includeUtilityFallbacks) {
+        ToolIntent intent = classify(message);
+        switch (intent) {
+            case NONE:
+                return Optional.empty();
+            case SKIP_SUBMISSION:
+                return Optional.of(ToolResult.prompt("本次未提交新申请。如需撤销已有申请，请联系审批人。"));
+            case STATUS:
+                return Optional.of(handleStatusQuery(message));
+            case TIME:
+                String timeTool = containsAny(message, "工作日", "月底") ? "calculateWorkDaysBetween" : "getCurrentDateTime";
+                return includeUtilityFallbacks ? Optional.of(new ToolResult(timeTool, formatTimeAnswer(message))) : Optional.empty();
+            case KNOWLEDGE:
+                return includeUtilityFallbacks ? Optional.of(new ToolResult("searchKnowledgeBase", searchKnowledge(message))) : Optional.empty();
+            default:
+                break;
         }
-
-        String normalized = message.toLowerCase(Locale.ROOT);
-
-        Optional<String> statusResult = tryHandleStatusQuery(message);
-        if (statusResult.isPresent()) {
-            return statusResult;
+        Optional<String> employeeId = resolveEmployeeId(message, message.toLowerCase(Locale.ROOT));
+        if (employeeId.isEmpty()) {
+            return Optional.of(ToolResult.prompt("请提供要办理业务的员工编号，或说明是为本人办理。"));
         }
-
-        Optional<String> employeeId = resolveEmployeeId(message, normalized);
-        if (employeeId.isPresent() && isLeaveBalanceIntent(normalized)) {
-            return Optional.of(formatLeaveBalance(employeeId.get()));
-        }
-
-        if (employeeId.isPresent() && isEmployeeInfoIntent(normalized)) {
-            return Optional.of(formatEmployeeInfo(employeeId.get()));
-        }
-
-        if (employeeId.isPresent() && isLeaveApplicationIntent(message, normalized)) {
-            return Optional.of(applyLeave(message, employeeId.get()));
-        }
-
-        if (employeeId.isPresent() && containsAny(normalized, "报销", "发票", "交通费", "差旅", "餐费")) {
-            return Optional.of(applyReimbursement(message, employeeId.get()));
-        }
-
-        if (includeUtilityFallbacks && containsAny(normalized, "今天", "现在", "星期", "工作日", "月底", "日期")) {
-            return Optional.of(formatTimeAnswer(message));
-        }
-
-        if (includeUtilityFallbacks && containsAny(normalized, "知识库", "制度", "政策", "流程", "规定", "报销", "请假")) {
-            return Optional.of(searchKnowledge(message));
-        }
-
-        return Optional.empty();
+        return switch (intent) {
+            case BALANCE -> Optional.of(new ToolResult("getLeaveBalance", formatLeaveBalance(employeeId.get())));
+            case EMPLOYEE_INFO -> Optional.of(new ToolResult("getEmployeeInfo", formatEmployeeInfo(employeeId.get())));
+            case LEAVE -> Optional.of(applyLeave(message, employeeId.get()));
+            case REIMBURSEMENT -> Optional.of(applyReimbursement(message, employeeId.get()));
+            default -> Optional.empty();
+        };
     }
 
-    private Optional<String> tryHandleStatusQuery(String message) {
+    private ToolResult handleStatusQuery(String message) {
         Matcher leaveMatcher = LEAVE_STATUS_PATTERN.matcher(message);
         if (leaveMatcher.find()) {
             String applicationId = leaveMatcher.group().toUpperCase(Locale.ROOT);
             EmployeeServiceTools.LeaveApplicationStatus status =
                     employeeServiceTools.getLeaveApplicationStatus(applicationId);
             if (status == null) {
-                return Optional.of("已调用工具：`getLeaveApplicationStatus`\n\n未找到请假申请 `" + applicationId + "`。");
+                return new ToolResult("getLeaveApplicationStatus", "已调用工具：`getLeaveApplicationStatus`\n\n未找到请假申请 `" + applicationId + "`。");
             }
-            return Optional.of("""
+            return new ToolResult("getLeaveApplicationStatus", """
                     已调用工具：`getLeaveApplicationStatus`
 
                     请假申请 `%s` 当前状态：**%s**
@@ -153,9 +205,9 @@ public class ToolOrchestrationService {
             EmployeeServiceTools.ReimbursementStatus status =
                     employeeServiceTools.getReimbursementStatus(applicationId);
             if (status == null) {
-                return Optional.of("已调用工具：`getReimbursementStatus`\n\n未找到报销申请 `" + applicationId + "`。");
+                return new ToolResult("getReimbursementStatus", "已调用工具：`getReimbursementStatus`\n\n未找到报销申请 `" + applicationId + "`。");
             }
-            return Optional.of("""
+            return new ToolResult("getReimbursementStatus", """
                     已调用工具：`getReimbursementStatus`
 
                     报销申请 `%s` 当前状态：**%s**
@@ -183,7 +235,7 @@ public class ToolOrchestrationService {
             ));
         }
 
-        return Optional.empty();
+        return ToolResult.prompt("请提供请假或报销申请编号，以便查询进度。");
     }
 
     private String formatEmployeeInfo(String employeeId) {
@@ -234,35 +286,47 @@ public class ToolOrchestrationService {
         );
     }
 
-    private String applyLeave(String message, String employeeId) {
+    private ToolResult applyLeave(String message, String employeeId) {
         String leaveType = detectLeaveType(message);
-        Optional<String> startDateValue = extractStartDate(message);
-        Optional<Integer> daysValue = extractDays(message);
-
-        if (startDateValue.isEmpty()) {
-            return "已识别到请假申请，还差开始日期。直接补一句 `明天`、`后天` 或 `2026-05-12` 即可。";
+        List<String> calledTools = new ArrayList<>();
+        String startDate;
+        String endDate;
+        int days;
+        try {
+            Optional<String> startDateValue = extractStartDate(message, calledTools);
+            if (startDateValue.isEmpty()) {
+                return ToolResult.prompt("已识别到请假申请，还差开始日期。请一并说明开始日期和请假天数。");
+            }
+            Optional<Integer> daysValue = extractDays(message);
+            if (daysValue.isEmpty()) {
+                return ToolResult.prompt("已识别到请假申请，请一并说明开始日期和请假天数，天数应为正整数。");
+            }
+            startDate = startDateValue.get();
+            days = daysValue.get();
+            if (days < 1) {
+                return ToolResult.prompt("请假天数应为正整数，请核对后再提交。");
+            }
+            endDate = LocalDate.parse(startDate, DATE_FORMATTER).plusDays(days - 1L).format(DATE_FORMATTER);
+        } catch (DateTimeException | NumberFormatException e) {
+            return ToolResult.prompt("请假日期或天数无效，请核对后再提交。");
         }
 
-        if (daysValue.isEmpty()) {
-            return "已识别到请假申请，还差请假天数。直接补一句 `1 天`、`3 天` 这样的天数即可。";
-        }
+        String balanceNote = "事假不扣减假期余额";
+        if (!"PERSONAL".equals(leaveType)) {
+            EmployeeServiceTools.LeaveBalanceInfo balance = employeeServiceTools.getLeaveBalance(employeeId);
+            if (balance == null) {
+                return new ToolResult("getLeaveBalance", "已调用工具：`getLeaveBalance`\n\n未找到员工 `" + employeeId + "` 的假期余额，暂不提交请假申请。");
+            }
+            int availableDays = availableLeaveDays(balance, leaveType);
+            if (availableDays < days) {
+                return new ToolResult("getLeaveBalance", """
+                        已调用工具：`getLeaveBalance`
 
-        String startDate = startDateValue.get();
-        int days = daysValue.get();
-        String endDate = LocalDate.parse(startDate, DATE_FORMATTER).plusDays(days - 1L).format(DATE_FORMATTER);
-
-        EmployeeServiceTools.LeaveBalanceInfo balance = employeeServiceTools.getLeaveBalance(employeeId);
-        if (balance == null) {
-            return "已调用工具：`getLeaveBalance`\n\n未找到员工 `" + employeeId + "` 的假期余额，暂不提交请假申请。";
-        }
-
-        int availableDays = availableLeaveDays(balance, leaveType);
-        if (availableDays < days) {
-            return """
-                    已调用工具：`getLeaveBalance`
-
-                    %s余额不足，本次请假未提交：你要请 %d 天，当前可用 %d 天。
-                    """.formatted(leaveTypeLabel(leaveType), days, availableDays);
+                        %s余额不足，本次请假未提交：你要请 %d 天，当前可用 %d 天。
+                        """.formatted(leaveTypeLabel(leaveType), days, availableDays));
+            }
+            calledTools.add("`getLeaveBalance`");
+            balanceNote = "剩余%s：%d 天".formatted(leaveTypeLabel(leaveType), availableDays - days);
         }
 
         EmployeeServiceTools.LeaveApplicationResult result = employeeServiceTools.applyLeave(
@@ -274,54 +338,48 @@ public class ToolOrchestrationService {
         );
 
         if (!result.isSuccess()) {
-            return """
+            return new ToolResult("applyLeave", """
                     已调用工具：`applyLeave`
 
                     请假申请未提交成功：%s
                     - 员工：%s
                     - 假期类型：%s
                     - 日期：%s 至 %s，共 %d 天
-                    """.formatted(result.getMessage(), employeeId, leaveType, startDate, endDate, days);
+                    """.formatted(result.getMessage(), employeeId, leaveType, startDate, endDate, days));
         }
 
-        String calledTools = containsAny(message, "今天", "明天", "后天")
-                ? "`getCurrentDate`、`getLeaveBalance`、`applyLeave`"
-                : "`getLeaveBalance`、`applyLeave`";
-        return """
+        calledTools.add("`applyLeave`");
+        return new ToolResult("applyLeave", """
                 已调用工具：%s
 
                 请假申请已提交。
                 - 编号：%s
                 - 类型：%s
                 - 时间：%s 至 %s，共 %d 天
-                - 剩余%s：%d 天
+                - %s
                 - 状态：待审批
                 """.formatted(
-                calledTools,
+                String.join("、", calledTools),
                 result.getApplicationId(),
                 leaveTypeLabel(leaveType),
                 startDate,
                 endDate,
                 days,
-                leaveTypeLabel(leaveType),
-                availableDays - days
-        );
+                balanceNote
+        ));
     }
 
-    private boolean isLeaveApplicationIntent(String message, String normalized) {
-        if (!LEAVE_APPLICATION_PATTERN.matcher(message).find()) {
-            return false;
-        }
-        return containsAny(normalized, "申请", "办理", "帮员工", "帮我", "给我", "我要", "我想", "今天", "明天", "后天")
+    private boolean isLeaveApplicationIntent(String message) {
+        return containsAny(message, "申请", "办理", "帮员工", "帮我", "给我", "我要", "我想", "今天", "明天", "后天")
                 || LEAVE_DURATION_PATTERN.matcher(message).find()
-                || extractDate(message).isPresent();
+                || DATE_PATTERN.matcher(message).find() || CHINESE_DATE_PATTERN.matcher(message).find();
     }
 
-    private String applyReimbursement(String message, String employeeId) {
+    private ToolResult applyReimbursement(String message, String employeeId) {
         String type = detectReimbursementType(message);
         double amount = extractMoney(message).orElse(0.0);
         if (amount <= 0) {
-            return "已识别到报销工具调用意图，但缺少有效金额。请补充报销金额，例如：`帮员工 E001 申请交通费报销 80 元`。";
+            return ToolResult.prompt("报销申请缺少有效金额。请填写一个大于 0、最多两位小数的金额，例如 `帮我报销交通费 80.50 元`。");
         }
 
         EmployeeServiceTools.ReimbursementResult result = employeeServiceTools.applyReimbursement(
@@ -333,17 +391,17 @@ public class ToolOrchestrationService {
         );
 
         if (!result.isSuccess()) {
-            return """
+            return new ToolResult("applyReimbursement", """
                     已调用工具：`applyReimbursement`
 
                     报销申请未提交成功：%s
                     - 员工：%s
                     - 类型：%s
                     - 金额：%.2f 元
-                    """.formatted(result.getMessage(), employeeId, type, amount);
+                    """.formatted(result.getMessage(), employeeId, type, amount));
         }
 
-        return """
+        return new ToolResult("applyReimbursement", """
                 已调用工具：`applyReimbursement`
 
                 报销申请已提交成功。
@@ -352,7 +410,7 @@ public class ToolOrchestrationService {
                 - 类型：%s
                 - 金额：%.2f 元
                 - 状态：待审批
-                """.formatted(result.getApplicationId(), employeeId, type, amount);
+                """.formatted(result.getApplicationId(), employeeId, type, amount));
     }
 
     private String formatTimeAnswer(String message) {
@@ -462,18 +520,13 @@ public class ToolOrchestrationService {
         if (candidate.length() <= 2) {
             return List.of(candidate);
         }
-        List<String> names = new java.util.ArrayList<>();
+        List<String> names = new ArrayList<>();
         names.add(candidate);
         names.add(candidate.substring(candidate.length() - 2));
         if (candidate.length() >= 3) {
             names.add(candidate.substring(candidate.length() - 3));
         }
         return names.stream().distinct().toList();
-    }
-
-    private boolean isLeaveBalanceIntent(String normalized) {
-        return containsAny(normalized,
-                "假期余额", "年假余额", "剩几天", "还剩", "剩余假期", "假期还", "查假期", "查询假期", "我的假期");
     }
 
     private boolean isEmployeeInfoIntent(String normalized) {
@@ -503,7 +556,7 @@ public class ToolOrchestrationService {
         return Optional.empty();
     }
 
-    private Optional<String> extractStartDate(String message) {
+    private Optional<String> extractStartDate(String message, List<String> calledTools) {
         Optional<String> exactDate = extractDate(message);
         if (exactDate.isPresent()) {
             return exactDate;
@@ -512,6 +565,7 @@ public class ToolOrchestrationService {
             return Optional.empty();
         }
         String currentDate = timeTools.getCurrentDate();
+        calledTools.add("`getCurrentDate`");
         LocalDate today = LocalDate.parse(currentDate, DATE_FORMATTER);
         if (message.contains("后天")) {
             return Optional.of(today.plusDays(2).format(DATE_FORMATTER));
@@ -539,13 +593,15 @@ public class ToolOrchestrationService {
 
     private Optional<Double> extractMoney(String message) {
         Matcher matcher = MONEY_PATTERN.matcher(message);
-        while (matcher.find()) {
-            double amount = Double.parseDouble(matcher.group(1));
-            if (amount > 0) {
-                return Optional.of(amount);
-            }
+        if (!matcher.find()) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        String value = matcher.group(1).replace('，', ',');
+        if (matcher.find() || !MONEY_FORMAT.matcher(value).matches()) {
+            return Optional.empty();
+        }
+        double amount = Double.parseDouble(value.replace(",", ""));
+        return amount > 0 && Double.isFinite(amount) ? Optional.of(amount) : Optional.empty();
     }
 
     private String detectLeaveType(String message) {
@@ -562,7 +618,7 @@ public class ToolOrchestrationService {
             case "SICK" -> balance.getSickLeave();
             case "MARRIAGE" -> balance.getMarriageLeave();
             case "MATERNITY" -> balance.getMaternityLeave();
-            default -> Integer.MAX_VALUE;
+            default -> throw new IllegalArgumentException("未配置余额的假期类型：" + leaveType);
         };
     }
 

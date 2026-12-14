@@ -4,19 +4,19 @@ import type {
   EmployeeListResponse,
   EmployeeOverviewResponse,
   LoginResponse,
-  McpChatResponse,
   McpStatus,
   McpToolCard,
   ReviewRequest,
   ReviewResponse,
-  ReadyCapability,
   SubmitLeaveRequest,
-  SubmitLeaveResponse,
+  SubmitApplicationResponse,
+  SubmitReimbursementRequest,
   SubmitTicketResponse,
   TicketResponse,
   UserProfile,
   WorkflowApplicationListResponse,
-  OperationsMetricsResponse
+  OperationsMetricsResponse,
+  ToolCallAuditResponse
 } from "../types/enterprise";
 
 const API_BASE_PATH = import.meta.env.VITE_API_BASE_PATH || "/api";
@@ -63,35 +63,26 @@ export async function getOperationsMetrics(days = 7): Promise<OperationsMetricsR
   return data;
 }
 
-const endpointMap: Record<ReadyCapability, string> = {
-  "team-chat": "/enterprise/team-chat",
-  chat: "/enterprise/chat",
-  "rag-chat": "/enterprise/rag-chat",
-  ticket: "/enterprise/ticket",
-  "tool-chat": "/enterprise/tool-chat",
-  mcp: "/mcp/chat"
-};
-
-export async function checkHealth(): Promise<string> {
-  const { data } = await http.get<string>("/enterprise/health");
+export async function listToolAuditLogs(
+  toolName = "",
+  employeeId = "",
+  limit = 50
+): Promise<ToolCallAuditResponse> {
+  const { data } = await http.get<ToolCallAuditResponse>("/audit/tool-calls", {
+    params: { toolName: toolName || undefined, employeeId: employeeId || undefined, limit }
+  });
   return data;
 }
 
-export async function requestEnterprise(
-  capability: ReadyCapability,
-  message: string,
-  chatId: string
-): Promise<string | TicketResponse> {
-  const endpoint = endpointMap[capability];
-  const { data } = await http.post<string | TicketResponse>(endpoint, { message, chatId });
-  if (typeof data === "string") {
-    return data;
+export function extractErrorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as { message?: string; error?: string } | undefined;
+    if (data?.message) return data.message;
+    if (data?.error) return data.error;
+    if (error.response?.status) return `请求失败（HTTP ${error.response.status}）`;
+    return error.message || "网络请求失败，请稍后重试。";
   }
-  if (typeof data === "object" && data !== null && "content" in data) {
-    const mcpData = data as unknown as McpChatResponse;
-    return `${mcpData.content}\n\n---\n${mcpData.trace}`;
-  }
-  return data;
+  return error instanceof Error ? error.message : "未知错误";
 }
 
 export async function submitServiceTicket(ticket: TicketResponse): Promise<SubmitTicketResponse> {
@@ -102,20 +93,45 @@ export async function submitServiceTicket(ticket: TicketResponse): Promise<Submi
 export async function requestDigitalTeam(
   message: string,
   chatId: string,
-  topK: number
+  topK?: number
 ): Promise<DigitalTeamResponse> {
   const { data } = await http.post<DigitalTeamResponse>("/enterprise/team-chat", { message, chatId, topK });
   return data;
 }
 
-export type StreamCallback = (chunk: string) => void;
-export type StreamDoneCallback = (fullContent: string) => void;
-export type StreamErrorCallback = (error: Error) => void;
-
-const streamEndpointMap: Partial<Record<ReadyCapability, string>> = {
-  chat: "/enterprise/chat/stream",
-  "rag-chat": "/enterprise/rag-chat/stream"
-};
+export async function streamPolicyAnswer(
+  message: string,
+  chatId: string,
+  onChunk: (text: string) => void,
+  signal: AbortSignal
+): Promise<void> {
+  const { data } = await http.get<ReadableStream<BufferSource>>("/enterprise/rag-chat/stream", {
+    adapter: "fetch",
+    responseType: "stream",
+    params: { message, chatId },
+    signal
+  });
+  const reader = data.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  try {
+    // 按 SSE 空行分隔事件，单次读取可能只包含部分事件，也可能包含多个事件。
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("制度查询中断，请重新提问。");
+      const events = (pending + value).split(/\r?\n\r?\n/);
+      pending = events.pop() || "";
+      for (const event of events) {
+        const lines = event.split(/\r?\n/);
+        if (lines.some(line => /^event: *done$/.test(line))) return;
+        const text = lines.filter(line => line.startsWith("data:"))
+          .map(line => line.replace(/^data: ?/, "")).join("\n");
+        if (text) onChunk(text);
+      }
+    }
+  } finally {
+    await reader.cancel();
+  }
+}
 
 export async function getMcpStatus(): Promise<McpStatus> {
   const { data } = await http.get<McpStatus>("/mcp/status");
@@ -125,68 +141,6 @@ export async function getMcpStatus(): Promise<McpStatus> {
 export async function listMcpTools(): Promise<McpToolCard[]> {
   const { data } = await http.get<{ success: boolean; tools: McpToolCard[] }>("/mcp/tools");
   return data.tools;
-}
-
-export interface StreamOptions {
-  onChunk?: StreamCallback;
-  onDone?: StreamDoneCallback;
-  onError?: StreamErrorCallback;
-}
-
-export function createStreamController() {
-  let eventSource: EventSource | null = null;
-  let fullContent = "";
-
-  const stream = (
-    capability: ReadyCapability,
-    message: string,
-    chatId: string,
-    options: StreamOptions = {},
-    topK: number = 5
-  ): void => {
-    const endpoint = streamEndpointMap[capability];
-    if (!endpoint) {
-      options.onError?.(new Error("流式输出暂不支持该能力"));
-      return;
-    }
-
-    let url = `${API_BASE_PATH}${endpoint}?message=${encodeURIComponent(message)}&chatId=${encodeURIComponent(chatId)}`;
-    const token = getAuthToken();
-    if (token) {
-      url += `&access_token=${encodeURIComponent(token)}`;
-    }
-    // rag-chat 模式添加 topK 参数
-    if (capability === "rag-chat") {
-      url += `&topK=${topK}`;
-    }
-    eventSource = new EventSource(url);
-
-    eventSource.addEventListener("chunk", (e) => {
-      const content = e.data;
-      if (content !== "[DONE]") {
-        fullContent += content;
-        options.onChunk?.(content);
-      }
-    });
-
-    eventSource.addEventListener("done", () => {
-      options.onDone?.(fullContent);
-      close();
-    });
-
-    eventSource.onerror = (e) => {
-      console.error("SSE Error:", e);
-      options.onError?.(new Error("流式请求失败"));
-      close();
-    };
-  };
-
-  const close = () => {
-    eventSource?.close();
-    eventSource = null;
-  };
-
-  return { stream, close };
 }
 
 // ==================== 知识库管理 API ====================
@@ -245,8 +199,15 @@ export async function listWorkflowApplications(
 
 export async function submitLeaveApplication(
   request: SubmitLeaveRequest
-): Promise<SubmitLeaveResponse> {
-  const { data } = await http.post<SubmitLeaveResponse>("/workflow/leave", request);
+): Promise<SubmitApplicationResponse> {
+  const { data } = await http.post<SubmitApplicationResponse>("/workflow/leave", request);
+  return data;
+}
+
+export async function submitReimbursement(
+  request: SubmitReimbursementRequest
+): Promise<SubmitApplicationResponse> {
+  const { data } = await http.post<SubmitApplicationResponse>("/workflow/reimbursement", request);
   return data;
 }
 

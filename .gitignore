@@ -2,7 +2,11 @@
 application-local.yml
 .mvn-settings.xml
 data/
-docs/
+/docs/*
+!/docs/architecture.md
+!/docs/deployment.md
+/output/
+/.playwright-cli/
 HELP.md
 .env
 .env.local
@@ -60,6 +64,9 @@ frontend/.DS_Store
 frontend/.env
 frontend/.env.local
 frontend/.env.*.local
+frontend/*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
 
 ### Logs ###
 *.log

@@ -20,6 +20,7 @@ public class SchemaMigrationService implements ApplicationRunner {
         ensureColumn("leave_applications", "reviewer_id", "VARCHAR(64) NULL");
         ensureColumn("leave_applications", "review_comment", "VARCHAR(512) NULL");
         ensureColumn("leave_applications", "reviewed_at", "DATETIME NULL");
+        ensureColumn("leave_applications", "balance_reserved", "TINYINT(1) NULL");
         ensureColumn("reimbursement_applications", "reviewer_id", "VARCHAR(64) NULL");
         ensureColumn("reimbursement_applications", "review_comment", "VARCHAR(512) NULL");
         ensureColumn("reimbursement_applications", "reviewed_at", "DATETIME NULL");

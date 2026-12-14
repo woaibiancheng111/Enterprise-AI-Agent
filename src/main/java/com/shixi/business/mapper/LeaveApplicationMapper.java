@@ -9,9 +9,15 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface LeaveApplicationMapper extends BaseMapper<LeaveApplicationEntity> {
 
-    @Update("UPDATE leave_applications SET status = #{status}, reviewer_id = #{reviewerId}, review_comment = #{comment}, reviewed_at = NOW() WHERE application_id = #{applicationId} AND status = 'PENDING'")
+    @Update("""
+            UPDATE leave_applications
+            SET status = #{status}, balance_reserved = #{balanceReserved},
+                reviewer_id = #{reviewerId}, review_comment = #{comment}, reviewed_at = NOW()
+            WHERE application_id = #{applicationId} AND status = 'PENDING'
+            """)
     int reviewIfPending(@Param("applicationId") String applicationId,
                         @Param("status") String status,
+                        @Param("balanceReserved") boolean balanceReserved,
                         @Param("reviewerId") String reviewerId,
                         @Param("comment") String comment);
 }

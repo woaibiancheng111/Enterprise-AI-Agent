@@ -1,367 +1,184 @@
 <template>
-  <div class="knowledge-base">
-    <div class="kb-header">
-      <h3>知识库管理</h3>
-      <button class="refresh-btn" @click="refreshDocuments" :disabled="loading">
-        <span :class="['icon', { spinning: loading }]">&#x21bb;</span>
-      </button>
-    </div>
-
-    <div class="upload-area" @dragover.prevent="onDragOver" @dragleave="onDragLeave" @drop.prevent="onDrop"
-      :class="{ 'drag-over': isDragging }">
-      <input ref="fileInput" type="file" accept=".md" @change="onFileSelect" hidden />
-      <div class="upload-content" @click="triggerFileInput">
-        <span class="upload-icon">+</span>
-        <span class="upload-text">拖拽或点击上传</span>
-        <span class="upload-hint">支持 MD, PDF, DOC, TXT</span>
-      </div>
-    </div>
-
-    <div v-if="uploadingFile" class="upload-progress">
-      <span>上传中: {{ uploadingFile }}</span>
-    </div>
-
-    <div class="document-list">
-      <div v-if="documents.length === 0" class="empty-state">
-        暂无文档
-      </div>
-      <div v-for="doc in documents" :key="doc" class="document-item">
-        <div class="doc-icon">
-          {{ getFileIcon(doc) }}
-        </div>
-        <div class="doc-info">
-          <span class="doc-name" :title="doc">{{ doc }}</span>
-        </div>
-        <button class="delete-btn" @click="onDelete(doc)" title="删除">
-          &times;
+  <section class="knowledge-library surface" :aria-busy="busy">
+    <header class="library-header">
+      <div><h2>制度文档</h2><p>{{ documents.length }} 个已上传文档</p></div>
+      <div class="library-actions">
+        <button type="button" class="secondary-btn" :disabled="busy" @click="refreshDocuments()">
+          <RefreshCw :size="15" :class="{ spinning: loading }" aria-hidden="true" />刷新列表
+        </button>
+        <button type="button" class="secondary-btn" :disabled="busy" @click="reloadIndex">
+          <RotateCcw :size="15" :class="{ spinning: reloading }" aria-hidden="true" />重建检索索引
         </button>
       </div>
-    </div>
+    </header>
 
-    <div v-if="message" :class="['message', messageType]">
-      {{ message }}
+    <p class="library-help">索引重建会重新读取内置制度和已上传的 Markdown 文档。上传与删除会立即更新检索索引。</p>
+    <input ref="fileInput" hidden type="file" accept=".md" multiple @change="onFileSelect" />
+    <button class="drop-area" type="button" :class="{ dragging: isDragging }" :disabled="busy"
+      @click="fileInput?.click()" @dragover.prevent="isDragging = true" @dragleave.prevent="isDragging = false" @drop.prevent="onDrop">
+      <span class="upload-icon"><Upload :size="18" aria-hidden="true" /></span>
+      <span><strong>{{ uploadingFile ? `正在上传 ${uploadingFile}` : "上传制度文档" }}</strong><small>拖放文件到这里，或点击选择 · 仅支持 .md，最大 10 MB</small></span>
+      <span v-if="uploadingFile" class="progress-spinner" aria-label="正在上传"></span>
+    </button>
+
+    <p v-if="message" :class="['notice', messageType]" role="status">{{ message }}</p>
+    <div class="document-list">
+      <p v-if="!documents.length && !loading" class="empty-state">还没有上传的 Markdown 文档。</p>
+      <article v-for="doc in documents" :key="doc" class="document-row">
+        <span class="file-mark"><FileText :size="17" aria-hidden="true" /></span>
+        <span class="doc-name" :title="doc">{{ doc }}</span>
+        <button type="button" class="delete-button" :aria-label="`删除 ${doc}`" :disabled="busy" @click="onDelete(doc)">
+          <LoaderCircle v-if="deleting === doc" :size="15" class="spinning" aria-hidden="true" />
+          <Trash2 v-else :size="15" aria-hidden="true" />
+        </button>
+      </article>
     </div>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
-import { listDocuments, uploadDocument, deleteDocument } from "../services/enterpriseApi";
+import { computed, onMounted, ref } from "vue";
+import { FileText, LoaderCircle, RefreshCw, RotateCcw, Trash2, Upload } from "@lucide/vue";
+import { deleteDocument, extractErrorMessage, listDocuments, reloadKnowledgeBase, uploadDocument } from "../services/enterpriseApi";
 
 const loading = ref(false);
+const reloading = ref(false);
+const deleting = ref("");
 const uploadingFile = ref("");
+const busy = computed(() => Boolean(loading.value || reloading.value || deleting.value || uploadingFile.value));
 const isDragging = ref(false);
 const documents = ref<string[]>([]);
 const message = ref("");
 const messageType = ref<"success" | "error">("success");
 const fileInput = ref<HTMLInputElement | null>(null);
 
-function triggerFileInput() {
-  fileInput.value?.click();
-}
+onMounted(refreshDocuments);
 
-async function refreshDocuments() {
+async function refreshDocuments(feedback = "", type: "success" | "error" = "success"): Promise<void> {
+  if (loading.value) return;
   loading.value = true;
   message.value = "";
   try {
     const result = await listDocuments();
-    documents.value = result.documents || [];
-  } catch {
-    showMessage("获取文档列表失败", "error");
+    documents.value = result.documents;
+    showMessage(feedback, type);
+  } catch (error) {
+    showMessage(`${feedback}获取文档列表失败，${extractErrorMessage(error)}`, "error");
   } finally {
     loading.value = false;
   }
 }
 
-function showMessage(msg: string, type: "success" | "error" = "success") {
-  message.value = msg;
+function showMessage(text: string, type: "success" | "error"): void {
+  message.value = text;
   messageType.value = type;
-  setTimeout(() => {
-    message.value = "";
-  }, 3000);
 }
 
-function onDragOver() {
-  isDragging.value = true;
-}
-
-function onDragLeave() {
+async function onDrop(event: DragEvent): Promise<void> {
   isDragging.value = false;
+  const files = event.dataTransfer?.files;
+  if (files?.length) await uploadFiles(Array.from(files));
 }
 
-async function onDrop(e: DragEvent) {
-  isDragging.value = false;
-  const files = e.dataTransfer?.files;
-  if (files && files.length > 0) {
-    await handleFiles(Array.from(files));
-  }
+async function onFileSelect(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const files = input.files ? Array.from(input.files) : [];
+  if (files.length) await uploadFiles(files);
+  input.value = "";
 }
 
-async function onFileSelect(e: Event) {
-  const input = e.target as HTMLInputElement;
-  if (input.files && input.files.length > 0) {
-    await handleFiles(Array.from(input.files));
-    input.value = "";
-  }
-}
-
-async function handleFiles(files: File[]) {
+async function uploadFiles(files: File[]): Promise<void> {
+  if (busy.value) return;
+  const results: string[] = [];
+  let failed = false;
   for (const file of files) {
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    if (!["md", "pdf", "doc", "docx", "txt"].includes(ext || "")) {
-      showMessage(`不支持的文件类型: ${file.name}`, "error");
+    if (!file.name.toLowerCase().endsWith(".md")) {
+      results.push(`${file.name} 格式不受支持，请上传 Markdown（.md）文件。`);
+      failed = true;
+      continue;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      results.push(`${file.name} 超过 10 MB 上传限制。`);
+      failed = true;
       continue;
     }
 
     uploadingFile.value = file.name;
+    message.value = "";
     try {
       const result = await uploadDocument(file);
-      if (result.success) {
-        showMessage(`${file.name} 上传成功`, "success");
-        await refreshDocuments();
-      } else {
-        showMessage(result.message || "上传失败", "error");
-      }
-    } catch (err) {
-      showMessage(`上传失败: ${(err as Error).message}`, "error");
+      if (!result.success) throw new Error(result.message || "上传失败");
+      results.push(`${file.name} 已上传，${result.chunks ?? 0} 个片段已加入检索。`);
+    } catch (error) {
+      results.push(`${file.name} 上传失败，${extractErrorMessage(error)}`);
+      failed = true;
     } finally {
       uploadingFile.value = "";
     }
   }
+  await refreshDocuments(results.join(" "), failed ? "error" : "success");
 }
 
-async function onDelete(filename: string) {
-  if (!confirm(`确定要删除文档 "${filename}" 吗？`)) {
-    return;
+async function reloadIndex(): Promise<void> {
+  if (reloading.value) return;
+  reloading.value = true;
+  message.value = "";
+  try {
+    const result = await reloadKnowledgeBase();
+    if (!result.success) throw new Error(result.message);
+    await refreshDocuments(result.message || "制度检索索引已重建。");
+  } catch (error) {
+    showMessage(`重建检索索引失败，${extractErrorMessage(error)}`, "error");
+  } finally {
+    reloading.value = false;
   }
+}
 
+async function onDelete(filename: string): Promise<void> {
+  if (!window.confirm(`确定删除“${filename}”吗？`)) return;
+  deleting.value = filename;
+  message.value = "";
   try {
     const result = await deleteDocument(filename);
-    if (result.success) {
-      showMessage("删除成功", "success");
-      await refreshDocuments();
-    } else {
-      showMessage(result.message || "删除失败", "error");
-    }
-  } catch {
-    showMessage("删除失败", "error");
+    if (!result.success) throw new Error(result.message || "删除失败");
+    await refreshDocuments(`${filename} 已删除，检索索引同步更新。`);
+  } catch (error) {
+    showMessage(`删除失败，${extractErrorMessage(error)}`, "error");
+  } finally {
+    deleting.value = "";
   }
 }
-
-function getFileIcon(filename: string): string {
-  const ext = filename.split(".").pop()?.toLowerCase();
-  switch (ext) {
-    case "md": return "M";
-    case "pdf": return "P";
-    case "doc":
-    case "docx": return "W";
-    case "txt": return "T";
-    default: return "F";
-  }
-}
-
-onMounted(() => {
-  refreshDocuments();
-});
 </script>
 
 <style scoped>
-.knowledge-base {
-  padding: 12px;
-}
-
-.kb-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.kb-header h3 {
-  margin: 0;
-  font-size: 14px;
-  color: #f8fafc;
-}
-
-.refresh-btn {
-  width: 28px;
-  height: 28px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.45);
-  color: #94a3b8;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s;
-}
-
-.refresh-btn:hover {
-  border-color: rgba(96, 165, 250, 0.8);
-  color: #f8fafc;
-}
-
-.icon {
-  font-size: 14px;
-  display: inline-block;
-}
-
-.icon.spinning {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.upload-area {
-  border: 2px dashed rgba(148, 163, 184, 0.35);
-  border-radius: 10px;
-  padding: 16px;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.2s;
-  margin-bottom: 12px;
-}
-
-.upload-area:hover,
-.upload-area.drag-over {
-  border-color: rgba(96, 165, 250, 0.8);
-  background: rgba(59, 130, 246, 0.1);
-}
-
-.upload-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.upload-icon {
-  font-size: 24px;
-  color: #60a5fa;
-  font-weight: bold;
-}
-
-.upload-text {
-  font-size: 13px;
-  color: #cbd5e1;
-}
-
-.upload-hint {
-  font-size: 11px;
-  color: #64748b;
-}
-
-.upload-progress {
-  padding: 8px 12px;
-  background: rgba(59, 130, 246, 0.15);
-  border-radius: 6px;
-  font-size: 12px;
-  color: #93c5fd;
-  margin-bottom: 12px;
-  text-align: center;
-}
-
-.document-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 200px;
-  overflow-y: auto;
-}
-
-.empty-state {
-  text-align: center;
-  padding: 20px;
-  color: #64748b;
-  font-size: 13px;
-}
-
-.document-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  background: rgba(30, 41, 59, 0.45);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  border-radius: 8px;
-  transition: all 0.2s;
-}
-
-.document-item:hover {
-  border-color: rgba(148, 163, 184, 0.4);
-}
-
-.doc-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 4px;
-  background: rgba(96, 165, 250, 0.2);
-  color: #60a5fa;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: bold;
-  flex-shrink: 0;
-}
-
-.doc-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.doc-name {
-  font-size: 12px;
-  color: #cbd5e1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
-}
-
-.delete-btn {
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: #f87171;
-  cursor: pointer;
-  font-size: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s;
-  flex-shrink: 0;
-}
-
-.delete-btn:hover {
-  background: rgba(248, 113, 113, 0.15);
-}
-
-.message {
-  margin-top: 10px;
-  padding: 8px 12px;
-  border-radius: 6px;
-  font-size: 12px;
-  text-align: center;
-}
-
-.message.success {
-  background: rgba(34, 197, 94, 0.15);
-  color: #4ade80;
-}
-
-.message.error {
-  background: rgba(248, 113, 113, 0.15);
-  color: #f87171;
-}
+.knowledge-library { padding: 19px; color: var(--ink); }
+.library-header, .library-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.library-header h2 { margin: 0; color: #2e415c; font-size: 15px; font-weight: 650; }
+.library-header p, .library-help { margin: 5px 0 0; color: #7a899d; font-size: 11px; line-height: 1.6; }
+.library-actions { flex-wrap: wrap; justify-content: flex-end; }
+.library-actions button { font-size: 11px; }
+.library-help { margin: 13px 0; }
+.drop-area { display: flex; position: relative; width: 100%; min-height: 66px; align-items: center; gap: 12px; padding: 13px; border: 1px dashed #bfccdd; border-radius: 9px; color: #64758d; background: #fafbfd; text-align: left; cursor: pointer; }
+.drop-area:hover, .drop-area.dragging { border-color: #7192d0; background: #f4f7fd; }
+.drop-area:disabled { opacity: .65; cursor: progress; }
+.upload-icon, .file-mark { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 8px; color: #3762ab; background: #edf3ff; }
+.drop-area strong, .drop-area small { display: block; }
+.drop-area strong { color: #3b4e68; font-size: 12px; font-weight: 610; }
+.drop-area small { margin-top: 4px; color: #8491a3; font-size: 10px; line-height: 1.45; }
+.progress-spinner { width: 16px; height: 16px; margin-left: auto; border: 2px solid #dbe5f5; border-top-color: var(--blue); border-radius: 50%; animation: spin 1s linear infinite; }
+.notice { margin: 13px 0 0; padding: 9px 11px; border-radius: 7px; font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.notice.success { color: #176b49; background: #eaf6ef; }
+.notice.error { color: #a43742; background: #fff0f1; }
+.document-list { display: grid; gap: 6px; max-height: 470px; margin-top: 12px; overflow: auto; }
+.document-row { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 8px 9px; border: 1px solid #edf0f4; border-radius: 8px; background: #fff; }
+.file-mark { width: 29px; height: 29px; flex-basis: 29px; color: #73839b; background: #f1f3f7; }
+.doc-name { flex: 1; min-width: 0; overflow: hidden; color: #465a75; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.delete-button { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; border: 0; border-radius: 7px; color: #8a96a7; background: transparent; cursor: pointer; }
+.delete-button:hover:not(:disabled) { color: #a53642; background: #fff0f1; }
+.delete-button:disabled { opacity: .5; cursor: wait; }
+.empty-state { margin: 0; padding: 24px 10px; color: #8793a4; font-size: 12px; text-align: center; }
+.spinning { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 640px) { .library-header { align-items: flex-start; flex-direction: column; } .library-actions { justify-content: flex-start; } }
+@media (prefers-reduced-motion: reduce) { .spinning, .progress-spinner { animation: none; } }
 </style>

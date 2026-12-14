@@ -1,12 +1,11 @@
-export type ReadyCapability = "team-chat" | "chat" | "rag-chat" | "ticket" | "tool-chat" | "mcp";
+export type ReimbursementType = "TRAVEL" | "MEAL" | "TRANSPORT" | "OFFICE" | "OTHER";
 
-export type CapabilityStatus = "ready" | "planned";
-
-export interface CapabilityDefinition {
-  key: ReadyCapability;
-  name: string;
+export interface SubmitReimbursementRequest {
+  employeeId: string;
+  type: ReimbursementType;
+  amount: number;
   description: string;
-  status: CapabilityStatus;
+  invoiceNumber?: string;
 }
 
 export interface TicketResponse {
@@ -81,6 +80,7 @@ export interface DigitalTeamResponse {
   steps: AgentStep[];
   tracker: TrackerInsight;
   answer: string;
+  ticket?: TicketResponse | null;
   elapsedMs: number;
   createdAt: string;
 }
@@ -103,22 +103,12 @@ export interface McpToolCard {
   inputSchema: string;
 }
 
-export interface McpChatResponse {
-  success: boolean;
-  serverName: string;
-  selectedTool: string | null;
-  content: string;
-  trace: string;
-  createdAt: string;
-}
-
 export interface ChatMessage {
   id: string;
-  role: "user" | "assistant" | "system";
+  role: "user" | "assistant";
   text: string;
-  isJson?: boolean;
-  ticket?: TicketResponse;
-  streaming?: boolean;
+  error?: string;
+  references?: string;
   teamResponse?: DigitalTeamResponse;
 }
 
@@ -185,7 +175,7 @@ export interface ReviewResponse {
   application: WorkflowApplication;
 }
 
-export interface SubmitLeaveResponse {
+export interface SubmitApplicationResponse {
   success: boolean;
   message: string;
   application: WorkflowApplication | null;
@@ -251,4 +241,22 @@ export interface ToolUsage {
   successful: number;
   failed: number;
   successRate: number;
+}
+
+export interface ToolCallAuditLog {
+  id: number;
+  toolName: string;
+  domain: string;
+  actorId: string;
+  targetEmployeeId: string | null;
+  inputJson: string | null;
+  resultSummary: string | null;
+  success: boolean;
+  createdAt: string;
+}
+
+export interface ToolCallAuditResponse {
+  success: boolean;
+  count: number;
+  logs: ToolCallAuditLog[];
 }

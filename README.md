@@ -1,346 +1,207 @@
 # Enterprise AI Agent
 
-企业级 HR 与行政事务智能助手，基于 Spring Boot、Spring AI Alibaba、Vue 3 和 MCP 构建。项目面向真实员工服务台场景，支持自然语言咨询、制度检索、结构化工单、业务工具调用、多 Agent 协作和 MCP 工具集成。
+面向员工、HR 和管理员的企业 AI 服务台，基于 Spring Boot、Spring AI Alibaba、Vue 3 和 MCP 构建。系统提供制度问答、请假与报销、审批跟进、服务台工单、员工数据查询和运营审计能力。
 
-> 当前版本：**0.0.1-SNAPSHOT**
+当前版本为 **0.0.1-SNAPSHOT**。
 
----
+## 快速开始
 
-## 项目架构图
+### Docker Compose（推荐）
 
-![Enterprise AI Agent 架构图](docs/image.png)
+前置条件是 Docker Desktop 和 Docker Compose v2。进入仓库根目录，在 PowerShell 中执行：
 
----
+```powershell
+Copy-Item -LiteralPath .env.example -Destination .env
+notepad .env
+```
 
-## 项目亮点
+在 `.env` 中填写以下值：
 
-- **数字团队协作**：通过“综合办理”入口自动判断用户诉求，编排知识库、业务工具、工单整理等能力，返回可解释的处理过程。
-- **智能工具调用**：支持员工信息、假期余额、请假申请、报销、工作日计算等企业业务工具，并提供确定性编排兜底，提升调用稳定性。
-- **MCP 集成**：内置企业 MCP 工具服务，可查询服务状态、工具清单，并通过统一接口执行工具调用。
-- **RAG 知识库问答**：混合检索（向量 + BM25 + RRF 重排序），支持查询改写、意图识别、引用来源和流式响应。
-- **JWT 登录与权限控制**：员工、HR、管理员使用独立账号登录，工具调用按账号权限访问真实员工数据。
-- **可观测运营闭环**：新增 HR/Admin 运营看板，按时间窗口聚合工具成功率、工单/审批状态和 Top 工具；指标接口沿用 JWT 权限边界。
-- **事务一致性保障**：请假申请使用数据库条件更新原子预占余额，驳回自动释放；审批使用 `status=PENDING` 条件更新，避免并发审批覆盖。
-- **用户级前端体验**：Vue 3 工作台提供多能力入口、流式回答、知识库上传、MCP 状态展示、处理过程折叠卡片和参考来源折叠卡片。
-- **会话记忆**：基于 Kryo 文件持久化对话历史，支持跨重启的上下文连续性。
+```dotenv
+MYSQL_ROOT_PASSWORD=填写 MySQL root 密码
+MYSQL_PASSWORD=填写业务数据库密码
+JWT_SECRET=填写足够长的随机签名密钥
+DASHSCOPE_API_KEY=填写阿里云 DashScope API Key
+```
 
----
+启动全部服务：
 
-## 已实现能力
+```powershell
+docker compose up -d --build --wait
+```
 
-| 能力 | 说明 |
-|------|------|
-| 综合办理 | 多 Agent 数字团队入口，自动路由和组合处理复杂事务 |
-| 日常咨询 | 面向 HR、行政、办公场景的通用问答 |
-| 制度查询 | 基于企业知识库进行 RAG 问答，并返回参考来源 |
-| 工单整理 | 将员工诉求整理为结构化 `EmployeeTicket`，支持缺失信息表单补充和确认后提交服务台 |
-| 业务工具 | 调用员工、假期、请假、报销、时间计算和知识库工具 |
-| MCP 集成 | 暴露 MCP 状态、工具列表、对话和工具调用接口 |
-| 知识库管理 | 支持文档列表、上传、删除和动态重载 |
-| 流式输出 | 支持 SSE 流式响应，提升前端交互体验 |
-| 登录权限 | 支持 JWT 登录、当前用户识别、员工数据权限和审计权限控制 |
-| 运营看板 | HR/Admin 查看时间窗口内的工具调用、服务台工单和审批聚合指标 |
+浏览器访问 <http://localhost/>。前端由 Nginx 提供，默认把 `/api` 转发到后端。后端地址为 <http://localhost:8123>，健康检查地址为 <http://localhost:8123/api/enterprise/health>，接口文档地址为 <http://localhost:8123/api/swagger-ui.html>。
 
----
+停止容器可以执行：
+
+```powershell
+docker compose down
+```
+
+MySQL、Qdrant、知识库上传文件和会话记忆使用 Compose 数据卷持久化。`.env` 已被 Git 忽略，请不要提交它。
+
+### 本地开发（PowerShell）
+
+本地开发需要 JDK 21、Node.js 18 及以上、npm 9 及以上。MySQL 8.x 和 Qdrant 1.9 及以上可以使用 Compose 只启动依赖服务：
+
+```powershell
+docker compose up -d mysql qdrant
+```
+
+下面的命令从仓库根 `.env` 读取本地开发所需的值，不需要把密钥直接写进命令行：
+
+```powershell
+function Read-DotEnvValue {
+    param([string]$Name)
+    $line = Get-Content -LiteralPath .env | Where-Object { $_ -match "^\s*$Name=" } | Select-Object -First 1
+    if (-not $line) { throw "缺少 .env 配置：$Name" }
+    return ($line -split "=", 2)[1].Trim()
+}
+
+$env:SPRING_PROFILES_ACTIVE = "local"
+$env:DB_URL = "jdbc:mysql://localhost:3306/enterprise_ai_agent?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true"
+$env:DB_USERNAME = "enterprise"
+$env:DB_PASSWORD = Read-DotEnvValue "MYSQL_PASSWORD"
+$env:JWT_SECRET = Read-DotEnvValue "JWT_SECRET"
+$env:SPRING_AI_DASHSCOPE_API_KEY = Read-DotEnvValue "DASHSCOPE_API_KEY"
+$env:QDRANT_HOST = "localhost"
+$env:QDRANT_PORT = "6334"
+
+.\mvnw.cmd spring-boot:run
+```
+
+后端启动后，在另一个 PowerShell 窗口启动前端：
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+本地前端地址为 <http://localhost:5173/>。Vite 已将 `/api` 代理到 `http://localhost:8123`。如果后端或依赖服务使用了不同地址，可通过 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`QDRANT_HOST`、`QDRANT_PORT` 和 `VITE_API_BASE_PATH` 覆盖默认值。
+
+应用启动时会执行 `schema.sql` 和 `data.sql`，创建业务表并写入演示账号。使用独立的本地 MySQL 时，需要先创建数据库 `enterprise_ai_agent`，Compose 的 MySQL 服务会自动创建它。
 
 ## 技术栈
 
 | 模块 | 技术 |
-|------|------|
-| 后端框架 | Spring Boot 3.5.11 |
-| 运行时 | Java 21 |
-| AI 集成 | Spring AI 1.0.0-M6 + Spring AI Alibaba 1.0.0-M6.1 |
-| 大模型 | 阿里云 DashScope（Qwen 系列） |
-| MCP | Spring AI MCP Server + 本地工具桥接 |
-| 业务数据 | MySQL + MyBatis Plus |
-| 鉴权 | 自定义 JWT + Spring MVC Interceptor |
-| RAG | Qdrant、动态 BM25、RRF、Rerank、Query Rewrite |
-| 前端 | Vue 3、Vite、TypeScript、Axios |
-| Markdown 渲染 | marked + DOMPurify |
-| 会话存储 | Kryo 5.6.2 |
-| API 文档 | Springdoc OpenAPI + Knife4j |
-| 构建工具 | Maven、npm |
+|---|---|
+| 后端 | Spring Boot 3.5.11、Java 21、Maven |
+| AI 与 MCP | Spring AI 1.0.0-M6、Spring AI Alibaba 1.0.0-M6.1、DashScope、Spring AI MCP |
+| 数据与鉴权 | MySQL 8、MyBatis-Plus、JWT、Spring MVC Interceptor |
+| 检索 | Qdrant、BM25、RRF、Rerank、Query Rewrite |
+| 前端 | Vue 3、Vite、TypeScript、Axios、marked、DOMPurify |
+| 会话与文档 | Kryo 5.6.2、Springdoc OpenAPI、Knife4j |
 
----
+## 业务入口与角色
 
-## 项目结构
+| 页面 | 访问角色 | 主要能力 |
+|---|---|---|
+| AI 助手 `/` | 全部已登录用户 | 综合办理、制度咨询、业务查询、工单整理，查看处理步骤和引用来源 |
+| 查制度 `/policy` | 全部已登录用户 | 只读制度问答，流式显示回答和参考来源 |
+| 个人服务 `/people` | 全部已登录用户 | 查看档案、假期余额、本人请假和报销记录 |
+| 员工服务 `/people` | HR、管理员 | 按员工编号、姓名或部门查找员工，查看概览并代办业务 |
+| 申请审批 `/approvals` | HR、管理员 | 按类型和状态筛选申请，填写意见并通过或驳回 |
+| 运营与审计 `/operations` | HR、管理员 | 查看 7、30 或 90 天指标，筛选工具调用审计记录 |
+| 知识库管理 `/knowledge` | 管理员 | 上传、删除 Markdown 文档并重建索引，单个文件最大 10 MB |
+| 系统集成 `/integrations` | 管理员 | 查看 MCP 状态、工具数量、领域和参数结构 |
 
-```text
-.
-├── frontend/                              # Vue 3 前端工作台
-│   └── src/
-│       ├── components/                    # 知识库上传等组件
-│       ├── config/capabilities.ts         # 前端能力入口配置
-│       ├── services/enterpriseApi.ts      # 后端 API 与流式请求封装
-│       ├── types/enterprise.ts            # 前端业务类型
-│       └── views/AgentWorkbench.vue       # 智能助手主界面
-├── src/main/java/com/shixi/
-│   ├── app/
-│   │   └── EnterpriseApp.java             # 核心对话、RAG、工具调用入口
-│   ├── business/
-│   │   ├── entity/                        # 员工、假期、请假、报销、服务台工单实体
-│   │   ├── mapper/                        # MyBatis Plus Mapper
-│   │   ├── service/                       # 真实业务数据与服务台工单服务
-│   ├── agent/
-│   │   ├── DigitalTeamService.java        # 数字团队编排
-│   │   ├── McpIntegrationService.java     # MCP 集成服务
-│   │   └── ToolOrchestrationService.java  # 确定性工具编排兜底
-│   ├── controller/
-│   │   ├── AuthController.java            # JWT 登录和当前用户接口
-│   │   ├── EnterpriseController.java      # 企业助手接口
-│   │   ├── McpController.java             # MCP 状态、工具和调用接口
-│   │   ├── KnowledgeBaseController.java   # 知识库管理接口
-│   │   └── EnhancedRagController.java     # 增强 RAG 接口
-│   ├── observability/                     # 运营指标 DTO、聚合服务和接口
-│   ├── mcp/
-│   │   ├── EmployeeServiceTools.java      # 员工与业务工具
-│   │   ├── KnowledgeBaseTools.java        # 知识库工具
-│   │   ├── TimeTools.java                 # 时间与工作日工具
-│   │   └── config/McpServerConfig.java    # MCP 工具注册配置
-│   ├── rag/                               # 检索、改写、重排与 RAG 编排
-│   ├── advisor/                           # 日志、敏感词、查询增强 Advisor
-│   ├── memory/                            # 文件会话记忆
-│   ├── security/                          # JWT、当前用户上下文、权限异常和拦截器
-│   └── service/                           # 文档上传处理
-└── src/main/resources/
-    ├── application.yml                    # 服务、MCP、RAG 配置
-    └── documents/                         # 预置企业知识库文档
-```
+演示账号的密码均为 `123456`。
 
----
+| 账号 | 角色 | 数据范围 |
+|---|---|---|
+| `zhangsan` | `EMPLOYEE` | 绑定 `E001`，只能访问和提交自己的业务 |
+| `lisi` | `EMPLOYEE` | 绑定 `E002`，只能访问和提交自己的业务 |
+| `hr_admin` | `HR` | 绑定 `E002`，可以查询和代办所有员工业务，审批申请并查看运营与审计 |
+| `admin` | `ADMIN` | 未绑定员工，代办时需要先选择员工，可以使用全部管理页面 |
 
-## 快速开始
-
-### 环境要求
-
-- JDK 21+
-- Maven 3.9+
-- Node.js 18+
-- npm 9+
-- 阿里云 DashScope API Key（[获取地址](https://dashscope.console.aliyun.com/)）
-- MySQL 8.x
-- Qdrant 1.9+（本地非 Docker 启动时需要监听 `localhost:6334`；Docker Compose 会自动启动）
-
-### 后端配置
-
-创建或修改 `src/main/resources/application-local.yml`：
-
-```yaml
-spring:
-  ai:
-    dashscope:
-      api-key: your-api-key-here
-      chat-options:
-        model: qwen-flash
-```
-
-默认后端端口为 `8123`，接口统一挂载在 `/api`：
-
-```yaml
-server:
-  port: 8123
-  servlet:
-    context-path: /api
-```
-
-项目只保留 MySQL 作为业务数据库。需要先创建一个数据库（MySQL 里常说的 schema/database），表结构不用手动建：
-
-```sql
-CREATE DATABASE enterprise_ai_agent
-  DEFAULT CHARACTER SET utf8mb4
-  DEFAULT COLLATE utf8mb4_unicode_ci;
-```
-
-默认连接配置位于 `src/main/resources/application.yml`：
-
-```yaml
-spring:
-  ai:
-    vectorstore:
-      qdrant:
-        host: ${QDRANT_HOST:localhost}
-        port: ${QDRANT_PORT:6334}
-        collection-name: ${QDRANT_COLLECTION_NAME:enterprise-knowledge}
-        initialize-schema: true
-  datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3306/enterprise_ai_agent?serverTimezone=Asia/Shanghai&useSSL=false}
-    driver-class-name: com.mysql.cj.jdbc.Driver
-    username: ${DB_USERNAME:root}
-    password: ${DB_PASSWORD:123456}
-
-enterprise:
-  security:
-    jwt:
-      secret: ${JWT_SECRET:enterprise-ai-agent-change-me-in-production}
-      ttl-seconds: 86400
-```
-
-本地演示可以使用默认数据库账号；正式部署必须通过环境变量覆盖 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD` 和 `JWT_SECRET`。Qdrant 默认使用 gRPC 端口 `6334`，Docker Compose 环境会把 `QDRANT_HOST` 设置为内部服务名 `qdrant`。
-
-启动应用时，Spring Boot 会自动执行 `schema.sql` 和 `data.sql`：
-
-- `schema.sql`：创建员工、登录账号、假期、请假、报销、服务台工单和工具审计表。
-- `data.sql`：使用 `INSERT IGNORE` 初始化演示员工、登录账号和假期余额，不覆盖已有数据。
-
-因此推荐流程是：
-
-```text
-1. 手动创建 enterprise_ai_agent 数据库
-2. 启动 Qdrant（或使用 Docker Compose）
-3. 启动后端应用
-4. 应用自动建表并写入初始化数据
-```
-
-如果你想手动执行 SQL，也可以在创建数据库后执行：
-
-```bash
-mysql -u root -p enterprise_ai_agent < src/main/resources/schema.sql
-mysql -u root -p enterprise_ai_agent < src/main/resources/data.sql
-```
-
-启动时仍然激活 `local` profile 读取 DashScope Key：
-
-```bash
-./mvnw spring-boot:run -Dspring-boot.run.profiles=local
-```
-
-或使用 jar 运行：
-
-```bash
-java -jar target/enterprise-ai-agent-0.0.1-SNAPSHOT.jar --spring.profiles.active=local
-```
-
-### 启动后端
-
-```bash
-./mvnw spring-boot:run
-```
-
-或构建后运行：
-
-```bash
-./mvnw clean package -DskipTests
-java -jar target/enterprise-ai-agent-0.0.1-SNAPSHOT.jar
-```
-
-### 启动前端
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-前端默认访问地址：
-
-```text
-http://localhost:5173/
-```
-
-首次进入前端需要登录，内置演示账号如下，密码均为 `123456`：
-
-| 账号 | 角色 | 数据权限 |
-|------|------|----------|
-| `zhangsan` | EMPLOYEE | 只能访问员工 `E001` 的个人数据 |
-| `lisi` | EMPLOYEE | 只能访问员工 `E002` 的个人数据 |
-| `hr_admin` | HR | 可访问所有员工业务数据和工具审计 |
-| `admin` | ADMIN | 可访问所有员工业务数据和工具审计 |
-
-如需修改前端请求后端地址，可配置：
-
-```bash
-VITE_API_BASE_PATH=/api
-```
-
----
-
-## 前端功能
-
-前端主界面位于 `frontend/src/views/AgentWorkbench.vue`，当前提供：
-
-- 左侧能力入口：综合办理、日常咨询、制度查询、工单整理、业务工具、MCP 集成。
-- 登录页、当前账号展示和退出登录。
-- 消息区 Markdown 渲染与安全过滤。
-- 支持 SSE 流式回答。
-- 工单卡片支持缺失字段表单补充，信息齐全后可一键提交服务台。
-- 参考来源折叠卡片，点击展开，再次点击收起。
-- MCP 服务状态和工具数量展示。
-- 知识库文档上传、删除和刷新。
-- HR/Admin 审批管理入口，支持请假和报销申请筛选、通过、驳回。
-
----
-
-## API 接口
-
-除健康检查和登录接口外，业务接口默认需要携带 JWT：
+后端会为除登录、健康检查和 API 文档之外的请求校验 JWT。请求头格式如下：
 
 ```http
 Authorization: Bearer <token>
 ```
 
-### 登录鉴权
+## 综合办理规则
+
+`POST /api/enterprise/team-chat` 是工作台的综合办理入口。系统会根据诉求选择制度检索、业务工具或服务台工单，并返回 `route`、`steps`、`citations` 和可选的 `ticket`。
+
+- 只想了解制度、条件或流程时走知识库问答，不会创建业务申请。
+- 明确要求办理且参数齐全的请假或报销指令会直接调用本地业务工具，创建状态为 `PENDING` 的申请。自然语言工具编排会识别员工编号、员工姓名或当前登录员工，并校验数据权限。
+- 自然语言请假需要能解析目标员工、开始日期和正整数天数，假期类型未写时按年假处理。自然语言报销需要有效金额，类型按交通、餐费、差旅和办公用品等关键词识别，未识别时使用其他类型。表单 API 仍应完整填写业务字段。缺少目标员工、日期、天数或金额时只返回补充提示，不会提交新申请。
+- 员工只能为自己办理。HR 和管理员可以为所有员工办理。`POST /api/workflow/leave` 的 `autoApprove=true` 只有 HR 或管理员可以使用。
+- 事假不扣假期余额。其他假种在提交时原子预扣，驳回时退还。请假天数按包含首尾日期的自然日计算，重复审批会返回冲突。
+- 需要人工介入、投诉反馈或高风险诉求时会先生成工单草稿。工单必须补齐 `missingFields`，保持 `READY_TO_SUBMIT`，由用户在卡片中核对并点击“提交服务请求”后才写入服务台。
+- `POST /api/enterprise/ticket/submit` 使用工单编号作为幂等键。相同工单的重试会返回已提交结果，不会重复插入。
+
+`POST /api/enterprise/tool-chat` 使用同一套确定性业务工具编排。模型兜底只暴露查询类 MCP 工具，申请类操作由本地业务代码执行。
+
+## API 接口
+
+接口统一使用 `/api` 上下文路径。非流式对话推荐使用 POST JSON，流式接口返回 SSE 事件，`chunk` 表示内容片段，`done` 表示结束。
+
+### 登录与助手
 
 | 方法 | 端点 | 说明 |
-|------|------|------|
-| POST | `/api/auth/login` | 使用账号密码登录，返回 JWT 和用户信息 |
-| GET | `/api/auth/me` | 读取当前登录用户 |
+|---|---|---|
+| `POST` | `/api/auth/login` | 使用账号密码登录，返回 JWT 和用户信息 |
+| `GET` | `/api/auth/me` | 读取当前登录用户 |
+| `GET` | `/api/enterprise/health` | 健康检查 |
+| `GET` / `POST` | `/api/enterprise/chat` | 基础对话，支持会话记忆 |
+| `GET` / `POST` | `/api/enterprise/rag-chat` | 制度问答，支持 `topK` 和引用来源 |
+| `GET` / `POST` | `/api/enterprise/team-chat` | 综合办理，返回路由和处理步骤 |
+| `GET` / `POST` | `/api/enterprise/tool-chat` | 企业业务工具对话 |
+| `GET` / `POST` | `/api/enterprise/ticket` | 生成结构化工单草稿 |
+| `POST` | `/api/enterprise/ticket/submit` | 提交信息完整的工单并落库 |
+| `GET` | `/api/enterprise/chat/stream` | 基础对话 SSE |
+| `GET` | `/api/enterprise/rag-chat/stream` | 制度问答 SSE |
 
-### 企业助手
+助手请求体示例：
 
-| 方法 | 端点 | 说明 |
-|------|------|------|
-| GET | `/api/enterprise/health` | 健康检查 |
-| POST | `/api/enterprise/chat` | 基础对话（含记忆） |
-| POST | `/api/enterprise/rag-chat` | 知识库增强对话 |
-| POST | `/api/enterprise/ticket` | 生成结构化工单 |
-| POST | `/api/enterprise/ticket/submit` | 将信息齐全的结构化工单提交至服务台并落库 |
-| POST | `/api/enterprise/team-chat` | 数字团队综合办理 |
-| POST | `/api/enterprise/tool-chat` | 企业业务工具对话 |
-| GET | `/api/enterprise/chat/stream` | 基础流式对话 |
-| GET | `/api/enterprise/rag-chat/stream` | RAG 流式对话 |
-| GET | `/api/enterprise/metrics?days=7` | HR/Admin 运营指标快照（1-365 天） |
-
-非流式对话接口推荐使用 POST JSON，避免长文本和敏感内容进入 URL。流式接口基于浏览器原生 EventSource，仍使用 GET 查询参数。
-
-> 说明：基础对话和 RAG 对话使用模型原生流式输出；工具调用属于事务型请求，需要先完成参数解析、权限校验和工具执行，因此只提供 POST 完整结果接口，不伪装成逐 token 流式。
-
-### MCP 集成
-
-| 方法 | 端点 | 说明 |
-|------|------|------|
-| GET | `/api/mcp/status` | MCP 服务状态、工具数量和领域 |
-| GET | `/api/mcp/tools` | MCP 工具列表 |
-| POST | `/api/mcp/chat` | MCP 工具增强对话 |
-| POST | `/api/mcp/call` | 按工具名称直接调用 MCP 工具 |
+```json
+{
+  "message": "查询我的假期余额",
+  "chatId": "demo",
+  "topK": 5
+}
+```
 
 ### 增强 RAG
 
 | 方法 | 端点 | 说明 |
-|------|------|------|
-| POST | `/api/rag/chat` | 完整 RAG 流程对话 |
-| GET | `/api/rag/chat/stream` | 流式 RAG 对话 |
-| GET | `/api/rag/search` | 独立知识库检索 |
-| GET | `/api/rag/intent` | 意图识别测试 |
-| GET | `/api/rag/rewrite` | 查询改写测试 |
+|---|---|---|
+| `GET` / `POST` | `/api/rag/chat` | 混合检索、重排和引用溯源的 RAG 对话 |
+| `GET` | `/api/rag/chat/stream` | 增强 RAG SSE |
+| `GET` | `/api/rag/search` | 只检索知识库，不生成回答 |
+| `GET` | `/api/rag/intent` | 意图识别测试 |
+| `GET` | `/api/rag/rewrite` | 查询改写测试 |
 
-### 知识库管理
+`topK` 未填写时使用 `rag.hybrid-search.final-top-k`，正整数 `topK` 可以覆盖单次请求数量。
 
-| 方法 | 端点 | 说明 |
-|------|------|------|
-| GET | `/api/knowledge/list` | 列出所有文档 |
-| POST | `/api/knowledge/upload` | 上传文档 |
-| DELETE | `/api/knowledge/file/{filename}` | 删除文档 |
-| POST | `/api/knowledge/reload` | 重载知识库 |
-
-### 审批管理
+### MCP 集成
 
 | 方法 | 端点 | 说明 |
-|------|------|------|
-| GET | `/api/workflow/applications` | 查询请假/报销申请列表，仅 HR/Admin 可用 |
-| POST | `/api/workflow/leave/{applicationId}/review` | 审批请假申请，仅 HR/Admin 可用 |
-| POST | `/api/workflow/reimbursement/{applicationId}/review` | 审批报销申请，仅 HR/Admin 可用 |
+|---|---|---|
+| `GET` | `/api/mcp/status` | MCP 服务状态、领域和工具数量 |
+| `GET` | `/api/mcp/tools` | 已注册工具和参数结构 |
+| `GET` / `POST` | `/api/mcp/chat` | MCP 工具增强对话 |
+| `POST` | `/api/mcp/call` | 按工具名称直接调用 |
 
-审批请求体：
+当前工具覆盖员工信息、员工姓名或部门查询、假期余额、请假、报销、日期与工作日计算以及知识库查询。
+
+### 员工服务与审批
+
+| 方法 | 端点 | 说明 |
+|---|---|---|
+| `GET` | `/api/employees/me/overview` | 当前员工档案、余额和申请记录 |
+| `GET` | `/api/employees` | HR/Admin 按关键词和部门查询员工 |
+| `GET` | `/api/employees/{employeeId}/overview` | 本人或 HR/Admin 查看指定员工概览 |
+| `POST` | `/api/workflow/leave` | 提交请假，HR/Admin 可启用 `autoApprove` |
+| `POST` | `/api/workflow/reimbursement` | 提交报销 |
+| `GET` | `/api/workflow/applications` | HR/Admin 按类型和状态查询申请 |
+| `POST` | `/api/workflow/leave/{applicationId}/review` | HR/Admin 审批请假 |
+| `POST` | `/api/workflow/reimbursement/{applicationId}/review` | HR/Admin 审批报销 |
+
+审批请求体如下：
 
 ```json
 {
@@ -349,229 +210,127 @@ Authorization: Bearer <token>
 }
 ```
 
-API 文档地址：
+请假请求体包含 `employeeId`、`leaveType`、`startDate`、`endDate`、`reason` 和 `autoApprove`。报销请求体包含 `employeeId`、`type`、`amount`、`description` 和可选的 `invoiceNumber`。
+
+`POST /api/workflow/leave` 请求体如下。
+
+```json
+{
+  "employeeId": "E001",
+  "leaveType": "ANNUAL",
+  "startDate": "2026-05-12",
+  "endDate": "2026-05-14",
+  "reason": "个人安排",
+  "autoApprove": false
+}
+```
+
+`POST /api/workflow/reimbursement` 请求体如下。
+
+```json
+{
+  "employeeId": "E001",
+  "type": "TRANSPORT",
+  "amount": 80.50,
+  "description": "市内出差交通费",
+  "invoiceNumber": "INV-1001"
+}
+```
+
+### 知识库、运营与审计
+
+| 方法 | 端点 | 说明 |
+|---|---|---|
+| `GET` | `/api/knowledge/list` | 列出上传目录中的文档 |
+| `POST` | `/api/knowledge/upload` | 管理员上传 `.md` 文档，最大 10 MB |
+| `DELETE` | `/api/knowledge/file/{filename}` | 管理员删除文档 |
+| `POST` | `/api/knowledge/reload` | 管理员重新加载索引 |
+| `GET` | `/api/enterprise/metrics?days=7` | HR/Admin 查看 1 至 365 天的运营指标 |
+| `GET` | `/api/audit/tool-calls` | HR/Admin 查询工具调用和审批审计，可按 `toolName`、`employeeId` 和 `limit` 筛选 |
+
+## API 调用示例
+
+下面的 PowerShell 示例登录后调用综合办理：
+
+```powershell
+$loginBody = @{ username = "zhangsan"; password = "123456" } | ConvertTo-Json
+$login = Invoke-RestMethod -Method Post `
+    -Uri "http://localhost:8123/api/auth/login" `
+    -ContentType "application/json" `
+    -Body $loginBody
+
+$headers = @{ Authorization = "Bearer $($login.token)" }
+$requestBody = @{
+    message = "查询我的假期余额"
+    chatId = "demo"
+    topK = 5
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post `
+    -Uri "http://localhost:8123/api/enterprise/team-chat" `
+    -Headers $headers `
+    -ContentType "application/json" `
+    -Body $requestBody
+```
+
+请假和报销的自然语言办理会直接写入 MySQL。只读咨询使用 `/api/enterprise/rag-chat` 或 `/api/rag/chat`。服务台工单先通过 `/api/enterprise/ticket` 生成草稿，再由 `/api/enterprise/ticket/submit` 提交。
+
+## 数据与检索
+
+MySQL 保存员工、登录账号、假期余额、请假、报销、服务台工单和工具审计记录。应用启动会自动初始化表结构和演示数据，后续业务操作会持久化，重启后仍可查询。
+
+Qdrant 通过 gRPC 端口 `6334` 保存向量索引。RAG 流程由查询改写、意图识别、向量检索、BM25 关键词检索、RRF 融合、可选重排和引用生成组成。预置文档位于 `src/main/resources/documents/`，上传文档默认保存到 `data/documents/`，上传、删除和 reload 会同步刷新 Qdrant 与 BM25 缓存。
+
+会话历史由 Kryo 序列化保存到 `data/chat-memory/`，每个文件对应一个会话。服务端会把会话标识绑定到登录用户，前端传入的 `chatId` 不能跨用户读取记忆。
+
+工具调用会记录真实登录账号、目标员工、请求参数摘要、结果摘要、成功状态和时间。请假余额使用数据库条件更新原子预扣，审批更新要求申请仍为 `PENDING`，用于避免并发重复审批。
+
+业务表包括 `employees`、`employee_users`、`leave_balances`、`leave_applications`、`reimbursement_applications`、`service_tickets` 和 `tool_call_logs`。服务台工单保存受理组、SLA、提交人和提交时间，审计记录保存实际调用账号和目标员工。
+
+预置制度文档位于 `src/main/resources/documents/`，包括 `hr-leave-rules.md`、`employee-benefits.md`、`expense-reimbursement.md`、`attendance-rules.md`、`resignation-procedure.md`、`performance-review.md`、`office-facilities.md` 和 `information-security.md`。
+
+## 项目结构
 
 ```text
-http://localhost:8123/api/swagger-ui.html
+.
+├── frontend/                         # Vue 3、Vite、TypeScript 工作台
+│   └── src/
+│       ├── components/               # 申请表单、申请记录、工单卡片和知识库组件
+│       ├── router/                   # 路由和角色访问控制
+│       ├── services/                 # Axios API、SSE 和当前用户会话
+│       └── views/                    # 登录、助手、员工、审批、运营和管理页面
+├── src/main/java/com/shixi/
+│   ├── app/                          # 对话、RAG 和工具调用入口
+│   ├── agent/                        # 综合办理分流与确定性工具编排
+│   ├── business/                     # 实体、Mapper、员工业务、审批和审计
+│   ├── controller/                   # 鉴权、助手、员工、审批、MCP 和知识库接口
+│   ├── mcp/                          # 企业 MCP 工具
+│   ├── rag/                          # 检索、改写、重排和 RAG 编排
+│   ├── security/                     # JWT、当前用户和会话隔离
+│   └── observability/                # 运营指标
+└── src/main/resources/
+    ├── application.yml               # 服务、数据库、MCP 和 RAG 配置
+    ├── schema.sql / data.sql         # 表结构和演示数据
+    └── documents/                    # 预置企业制度文档
 ```
 
----
+## 开发验证
 
-## 示例请求
-
-```bash
-# 登录并取得 JWT
-curl -X POST "http://localhost:8123/api/auth/login" \
-  -H "Content-Type: application/json" \
-  -d "{\"username\":\"zhangsan\",\"password\":\"123456\"}"
-
-# 数字团队综合办理
-curl -X POST "http://localhost:8123/api/enterprise/team-chat" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <token>" \
-  -d "{\"message\":\"我想申请明天下午年假，帮我看看余额并处理\",\"chatId\":\"demo\",\"topK\":5}"
-
-# 业务工具调用
-curl -X POST "http://localhost:8123/api/enterprise/tool-chat" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <token>" \
-  -d "{\"message\":\"查询员工E001的假期余额\",\"chatId\":\"demo\"}"
-
-# MCP 服务状态
-curl "http://localhost:8123/api/mcp/status" \
-  -H "Authorization: Bearer <token>"
-
-# MCP 工具增强对话
-curl -X POST "http://localhost:8123/api/mcp/chat" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <token>" \
-  -d "{\"message\":\"查询员工E001的信息\"}"
-
-# 知识库对话
-curl -X POST "http://localhost:8123/api/enterprise/rag-chat" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <token>" \
-  -d "{\"message\":\"如何申请年假\",\"chatId\":\"demo\"}"
-
-# 生成并提交服务台工单
-curl -X POST "http://localhost:8123/api/enterprise/ticket" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <token>" \
-  -d "{\"message\":\"报销单 R1001 金额 500 元，发票已上传但状态无响应\",\"chatId\":\"demo\"}"
-
-curl -X POST "http://localhost:8123/api/enterprise/ticket/submit" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <token>" \
-  -d "{\"ticketId\":\"TK-REIM-20260510-ABC123\",\"employeeName\":\"张三\",\"employeeId\":\"E001\",\"department\":\"技术部\",\"requirementType\":\"报销异常\",\"title\":\"报销异常处理\",\"description\":\"报销单 R1001 金额 500 元，发票已上传但状态无响应\",\"priority\":\"P2\",\"status\":\"READY_TO_SUBMIT\",\"assigneeGroup\":\"财务服务台\",\"sla\":\"1 个工作日内响应\",\"requiredFields\":[\"报销类型\",\"金额\",\"费用日期\",\"发票或凭证\",\"说明\"],\"missingFields\":[],\"actionItems\":[\"确认报销类型和金额\",\"核对发票或凭证\",\"提交财务服务台\",\"同步处理进度\"],\"createdAt\":\"2026-05-10T14:55:00\"}"
-
-# 上传知识库文档
-curl -X POST "http://localhost:8123/api/knowledge/upload" \
-  -H "Authorization: Bearer <token>" \
-  -F "file=@/path/to/your/document.md"
-
-# HR 查询待审批申请
-curl "http://localhost:8123/api/workflow/applications?type=all&status=PENDING" \
-  -H "Authorization: Bearer <hr-token>"
-
-# HR 审批请假申请
-curl -X POST "http://localhost:8123/api/workflow/leave/L0001/review" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <hr-token>" \
-  -d "{\"decision\":\"APPROVED\",\"comment\":\"审批通过\"}"
-```
-
----
-
-## RAG 工作流程
-
-```text
-用户查询
-  │
-  ▼
-QueryRewriter
-  │
-  ├─ 意图识别
-  ├─ 同义词扩展
-  ├─ 拼写纠正
-  └─ 停用词过滤
-  │
-  ▼
-混合检索
-  ├─ 向量相似度检索
-  └─ BM25 关键词检索
-  │
-  ▼
-RRF 融合 + Rerank 重排序
-  │
-  ▼
-LLM 生成回复
-  │
-  ▼
-引用来源 / 流式响应 / 结构化结果
-```
-
-当前环境使用 Spring AI `QdrantVectorStore` 持久化向量索引，应用启动时会自动扫描预置知识库目录 `src/main/resources/documents` 与上传文档目录 `knowledge.base-path`（默认 `data/documents`），并同步重建托管文档索引；BM25 侧复用同一套文档加载逻辑，动态计算平均文档长度、文档频率和 IDF。上传、删除和 reload 会同时刷新 Qdrant 与 BM25 缓存。
-
----
-
-## MCP 与工具能力
-
-项目将企业工具统一注册到 MCP 工具服务中，当前覆盖：
-
-- 员工信息查询
-- 假期余额查询
-- 请假申请
-- 报销申请
-- 日期与工作日计算
-- 知识库查询
-
-`ToolOrchestrationService` 会根据用户输入进行确定性意图匹配和参数提取，在模型工具调用失败或不稳定时提供兜底执行路径。
-
----
-
-## 业务数据持久化
-
-已将员工、假期、请假、报销和服务台工单从内存模拟数据迁移到数据库：
-
-| 数据 | 存储表 | 说明 |
-|------|--------|------|
-| 员工信息 | `employees` | 员工 ID、姓名、部门、职位、邮箱、电话、入职日期 |
-| 假期余额 | `leave_balances` | 年假、病假、婚假、产假余额 |
-| 请假申请 | `leave_applications` | 申请编号、员工、假期类型、起止日期、状态、审批人、审批意见、审批时间 |
-| 报销申请 | `reimbursement_applications` | 申请编号、员工、类型、金额、发票号、状态、审批人、审批意见、审批时间 |
-| 服务台工单 | `service_tickets` | 工单编号、员工、诉求类型、标题、优先级、受理组、SLA、提交人、提交时间、状态 |
-| 登录账号 | `employee_users` | 用户名、密码摘要、关联员工、展示名、角色、启用状态 |
-| 工具审计 | `tool_call_logs` | 工具名称、调用参数、目标员工、结果摘要、成功状态、调用时间 |
-
-工具层调用链路：
-
-```text
-EmployeeServiceTools
-  -> EmployeeBusinessService
-  -> MyBatis Plus Mapper
-  -> MySQL
-```
-
-MySQL 数据库 `enterprise_ai_agent` 需要先手动创建；表结构由 `schema.sql` 创建，初始化数据由 `data.sql` 写入。后续通过工具提交的请假、报销申请会真实写入 MySQL，应用重启后仍可查询。
-
-工单链路分为两步：`POST /api/enterprise/ticket` 只生成结构化草稿，不执行真实业务；当前端补齐缺失字段并点击“提交服务台”后，`POST /api/enterprise/ticket/submit` 会把状态为 `READY_TO_SUBMIT` 的工单写入 `service_tickets`，返回 `SUBMITTED` 状态，并同步写入 `tool_call_logs` 审计记录。
-
-应用启动时会自动检查并补齐审批字段：
-
-```text
-reviewer_id
-review_comment
-reviewed_at
-```
-
-工具调用审计已接入员工服务工具和服务台工单提交，每次查询员工、查询假期、提交请假、提交报销、提交服务台工单或查询申请状态都会写入 `tool_call_logs`。后端提供审计查询接口：
-
-```text
-GET /api/audit/tool-calls
-GET /api/audit/tool-calls?employeeId=E001
-GET /api/audit/tool-calls?toolName=applyLeave&limit=20
-```
-
-权限规则：
-
-- `EMPLOYEE` 只能访问自己绑定员工编号的数据，例如 `zhangsan` 只能访问 `E001`。
-- `HR` 和 `ADMIN` 可以访问所有员工业务数据，并审批请假/报销申请。
-- 服务台工单提交遵循员工数据权限：员工只能提交自己名下工单，`HR` 和 `ADMIN` 可以代提交。
-- 工具审计日志仅允许 `HR` 和 `ADMIN` 查询。
-- 审计日志会记录真实调用账号的 `user_id`，不再固定为 `system`。
-- 非 `PENDING` 状态申请不能重复审批。
-
-运营指标接口 `GET /api/enterprise/metrics?days=7` 仅允许 HR/Admin 访问，返回工具调用总量/成功率、工单状态、请假与报销审批状态以及 Top 工具排行。前端“运营看板”支持 7/30/90 天窗口切换，指标与审计日志使用同一套权限边界。
-
-请假业务在提交事务中使用带余额条件的原子 `UPDATE` 预占额度，防止并发请求双花余额；驳回时释放预占额度。审批更新使用 `WHERE application_id = ? AND status = 'PENDING'`，并检查影响行数，重复审批返回冲突；申请编号使用随机短 ID，避免全表扫描取最大值造成并发碰撞。
-
-会话记忆隔离：
-
-- 对话历史由 `FileBasedChatMemory` 持久化到 `data/chat-memory/`。
-- 后端会用登录用户生成实际记忆空间：`user-{userId}-{chatId}`。
-- 前端传入的 `chatId` 只作为当前用户内部的会话标识，不能跨用户读取或写入别人的记忆。
-- 记忆文件名会再次做安全字符过滤，避免路径注入。
-
----
-
-## 知识库
-
-预置文档位于 `src/main/resources/documents/`，涵盖以下场景：
-
-| 文档 | 说明 |
-|------|------|
-| `hr-leave-rules.md` | 请假制度（年假、病假、事假、婚假、产假等） |
-| `employee-benefits.md` | 员工福利（薪酬、保险、体检、补贴、培训） |
-| `expense-reimbursement.md` | 费用报销制度 |
-| `attendance-rules.md` | 考勤打卡规则 |
-| `resignation-procedure.md` | 离职流程指引 |
-| `performance-review.md` | 绩效考核制度 |
-| `office-facilities.md` | 办公设施使用说明 |
-| `information-security.md` | 信息安全与 IT 规范 |
-
----
-
-## 会话存储
-
-对话历史通过 Kryo 序列化存储于 `data/chat-memory/` 目录。每个会话对应一个独立 `.kryo` 文件，基于会话 ID 做线程安全隔离。
-
----
-
-## 开发与验证
-
-```bash
+```powershell
 # 后端测试
-./mvnw clean test
+.\mvnw.cmd clean test
 
 # 后端编译
-./mvnw -DskipTests compile
+.\mvnw.cmd -DskipTests compile
 
 # 前端类型检查与构建
-cd frontend
+Push-Location frontend
+npm ci
 npm run build
+Pop-Location
 ```
 
----
+部署细节见 [docs/deployment.md](docs/deployment.md)，业务结构和模块边界见 [docs/architecture.md](docs/architecture.md)。
 
 ## License
 

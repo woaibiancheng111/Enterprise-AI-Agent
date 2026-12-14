@@ -3,9 +3,11 @@ package com.shixi.agent;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.autoconfigure.mcp.server.McpServerProperties;
 import org.springframework.ai.model.function.FunctionCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -29,24 +31,30 @@ public class McpIntegrationService {
     private final ToolCallbackProvider toolCallbackProvider;
     private final ToolOrchestrationService toolOrchestrationService;
     private final ObjectMapper objectMapper;
+    private final McpServerProperties server;
+    private final String contextPath;
 
     public McpIntegrationService(
             @Qualifier("enterpriseMcpTools") ToolCallbackProvider toolCallbackProvider,
             ToolOrchestrationService toolOrchestrationService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            McpServerProperties server,
+            @Value("${server.servlet.context-path:}") String contextPath) {
         this.toolCallbackProvider = toolCallbackProvider;
         this.toolOrchestrationService = toolOrchestrationService;
         this.objectMapper = objectMapper;
+        this.server = server;
+        this.contextPath = contextPath.replaceFirst("/+$", "");
     }
 
     public McpStatus status() {
         List<McpToolCard> tools = tools();
         return new McpStatus(
-                true,
-                "enterprise-mcp-server",
-                "SYNC",
-                "/api/sse",
-                "/api/mcp/message",
+                server.isEnabled(),
+                server.getName(),
+                server.getType().name(),
+                contextPath + "/sse",
+                contextPath + server.getSseMessageEndpoint(),
                 tools.size(),
                 tools.stream().map(McpToolCard::domain).distinct().sorted().toList(),
                 LocalDateTime.now().toString()
@@ -75,7 +83,7 @@ public class McpIntegrationService {
             }
             return new McpChatResponse(
                     true,
-                    "enterprise-mcp-server",
+                    server.getName(),
                     "listTools",
                     content.toString(),
                     "已通过 MCP Bridge 读取 ToolCallbackProvider 工具注册表。",
@@ -83,14 +91,15 @@ public class McpIntegrationService {
             );
         }
 
-        Optional<String> handled = toolOrchestrationService.tryHandle(message);
+        Optional<ToolOrchestrationService.ToolResult> handled = toolOrchestrationService.tryHandleWithResult(message);
         if (handled.isPresent()) {
+            ToolOrchestrationService.ToolResult result = handled.get();
             return new McpChatResponse(
                     true,
                     "mcp-local-bridge",
-                    inferToolName(message),
-                    handled.get(),
-                    "已通过 MCP Bridge 调用本地工具能力。",
+                    result.selectedTool(),
+                    result.content(),
+                    result.selectedTool() == null ? "已返回办理提示。" : "已通过 MCP Bridge 调用本地工具能力。",
                     LocalDateTime.now().toString()
             );
         }
@@ -171,21 +180,6 @@ public class McpIntegrationService {
             return "knowledge-base";
         }
         return "general";
-    }
-
-    private String inferToolName(String message) {
-        String lowerMessage = message.toLowerCase(Locale.ROOT);
-        if (lowerMessage.contains("基本信息") || lowerMessage.contains("员工信息")) return "getEmployeeInfo";
-        if (lowerMessage.contains("假期余额") || lowerMessage.contains("还剩")) return "getLeaveBalance";
-        if (lowerMessage.contains("请假") || lowerMessage.contains("年假")) return "applyLeave";
-        if (lowerMessage.contains("报销")) return "applyReimbursement";
-        if (lowerMessage.contains("工作日") || lowerMessage.contains("星期") || lowerMessage.contains("今天")) {
-            return "time-tools";
-        }
-        if (lowerMessage.contains("制度") || lowerMessage.contains("知识库") || lowerMessage.contains("政策")) {
-            return "searchKnowledgeBase";
-        }
-        return null;
     }
 
     private boolean containsAny(String text, String... keywords) {
