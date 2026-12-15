@@ -10,7 +10,7 @@ WORKDIR /app
 ENV SERVER_PORT=8123 \
     SPRING_PROFILES_ACTIVE=docker \
     KNOWLEDGE_BASE_PATH=/app/data/documents
-RUN mkdir -p /app/data/documents /app/data/chat-memory
+RUN mkdir -p /app/data/documents
 COPY --from=build /workspace/target/enterprise-ai-agent-*.jar /app/app.jar
 EXPOSE 8123
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=12 \

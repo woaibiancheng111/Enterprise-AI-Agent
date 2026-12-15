@@ -2,8 +2,8 @@ package com.shixi.business.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.shixi.app.EnterpriseApp;
 import com.shixi.business.entity.ServiceTicketEntity;
+import com.shixi.business.model.ServiceTicketDraft;
 import com.shixi.business.mapper.ServiceTicketMapper;
 import com.shixi.security.CurrentUser;
 import org.springframework.dao.DuplicateKeyException;
@@ -25,14 +25,14 @@ public class ServiceTicketService {
     }
 
     @Transactional
-    public SubmitTicketResult submit(EnterpriseApp.EmployeeTicket ticket, CurrentUser user) {
+    public SubmitTicketResult submit(ServiceTicketDraft ticket, CurrentUser user) {
         if (ticket == null) {
             throw new IllegalArgumentException("工单不能为空");
         }
         if (ticket.missingFields() != null && !ticket.missingFields().isEmpty()) {
             throw new IllegalArgumentException("请先补齐工单缺失信息");
         }
-        if (!"READY_TO_SUBMIT".equals(ticket.status())) {
+        if (!ServiceTicketDraft.STATUS_READY.equals(ticket.status())) {
             throw new IllegalArgumentException("只有待提交状态的工单可以提交服务台");
         }
         if (ticket.ticketId() == null || ticket.ticketId().isBlank()) {
@@ -53,7 +53,7 @@ public class ServiceTicketService {
                 ticket.title(),
                 ticket.description(),
                 ticket.priority(),
-                "SUBMITTED",
+                ServiceTicketDraft.STATUS_SUBMITTED,
                 ticket.assigneeGroup(),
                 ticket.sla(),
                 toJson(ticket.requiredFields()),
@@ -69,7 +69,7 @@ public class ServiceTicketService {
             return alreadySubmitted(ticket, now);
         }
 
-        EnterpriseApp.EmployeeTicket submittedTicket = ticket.withStatus("SUBMITTED");
+        ServiceTicketDraft submittedTicket = ticket.withStatus(ServiceTicketDraft.STATUS_SUBMITTED);
         return new SubmitTicketResult(
                 true,
                 "工单已提交至" + ticket.assigneeGroup(),
@@ -78,9 +78,9 @@ public class ServiceTicketService {
         );
     }
 
-    private SubmitTicketResult alreadySubmitted(EnterpriseApp.EmployeeTicket ticket, LocalDateTime submittedAt) {
+    private SubmitTicketResult alreadySubmitted(ServiceTicketDraft ticket, LocalDateTime submittedAt) {
         LocalDateTime effectiveTime = submittedAt == null ? LocalDateTime.now() : submittedAt;
-        return new SubmitTicketResult(true, "该工单已提交，已保持幂等", ticket.withStatus("SUBMITTED"), effectiveTime.toString());
+        return new SubmitTicketResult(true, "该工单已提交", ticket.withStatus(ServiceTicketDraft.STATUS_SUBMITTED), effectiveTime.toString());
     }
 
     private LocalDateTime parseDateTime(String value, LocalDateTime defaultValue) {
@@ -109,7 +109,7 @@ public class ServiceTicketService {
     public record SubmitTicketResult(
             boolean success,
             String message,
-            EnterpriseApp.EmployeeTicket ticket,
+            ServiceTicketDraft ticket,
             String submittedAt) {
     }
 }

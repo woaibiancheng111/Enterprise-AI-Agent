@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.List;
 
 @Service
 public class AuthService {
@@ -46,6 +47,14 @@ public class AuthService {
         return toUserProfile(CurrentUserContext.require());
     }
 
+    public CurrentUser requireActiveSession(CurrentUser tokenUser) {
+        EmployeeUserEntity user = employeeUserMapper.selectById(tokenUser.userId());
+        if (user == null || !user.isEnabled()) {
+            throw new UnauthorizedException("账号已停用或不存在，请重新登录");
+        }
+        return toCurrentUser(user);
+    }
+
     private CurrentUser toCurrentUser(EmployeeUserEntity user) {
         return new CurrentUser(
                 user.getUserId(),
@@ -62,7 +71,8 @@ public class AuthService {
                 user.username(),
                 user.employeeId(),
                 user.displayName(),
-                user.role()
+                user.role(),
+                user.permissions().stream().map(Enum::name).sorted().toList()
         );
     }
 
@@ -90,6 +100,12 @@ public class AuthService {
     public record LoginResponse(String token, long expiresAt, UserProfile user) {
     }
 
-    public record UserProfile(String userId, String username, String employeeId, String displayName, String role) {
+    public record UserProfile(
+            String userId,
+            String username,
+            String employeeId,
+            String displayName,
+            String role,
+            List<String> permissions) {
     }
 }

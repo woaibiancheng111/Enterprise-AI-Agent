@@ -36,8 +36,12 @@ class OperationsMetricsServiceTest {
 
     @Test
     void snapshotAggregatesWindowedToolTicketsAndApprovals() {
+        ToolCallLogEntity policy = tool(4L, "searchEmployee", true, "2026-09-05T09:00:00");
+        policy.setEventType("POLICY_DECISION");
+        ToolCallLogEntity invocation = tool(1L, "searchEmployee", true, "2026-09-05T09:00:00");
+        invocation.setEventType("TOOL_INVOCATION");
         when(toolCallLogMapper.selectList((Wrapper<ToolCallLogEntity>) null)).thenReturn(List.of(
-                tool(1L, "searchEmployee", true, "2026-09-05T09:00:00"),
+                policy, invocation,
                 tool(2L, "searchEmployee", false, "2026-09-01T09:00:00"),
                 tool(3L, "submitLeave", true, "2026-08-31T23:59:59")));
         when(serviceTicketMapper.selectList((Wrapper<ServiceTicketEntity>) null)).thenReturn(List.of(
@@ -76,8 +80,12 @@ class OperationsMetricsServiceTest {
     }
 
     private ToolCallLogEntity tool(Long id, String name, boolean success, String createdAt) {
-        return new ToolCallLogEntity(id, name, "hr", "U001", null, null, null, success,
-                LocalDateTime.parse(createdAt));
+        ToolCallLogEntity log = new ToolCallLogEntity();
+        log.setId(id);
+        log.setToolName(name);
+        log.setSuccess(success);
+        log.setCreatedAt(LocalDateTime.parse(createdAt));
+        return log;
     }
 
     private ServiceTicketEntity ticket(String id, String status, String submittedAt) {

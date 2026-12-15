@@ -1,6 +1,7 @@
 package com.shixi.mcp;
 
 import com.shixi.rag.KnowledgeDocumentLoader;
+import com.shixi.tool.KnowledgeBaseTools;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.document.Document;
 

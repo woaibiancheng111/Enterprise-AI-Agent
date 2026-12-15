@@ -1,15 +1,16 @@
 <template>
   <section class="operations-workspace">
     <header class="page-heading">
-      <div><h1>运营与审计</h1><p>查看申请与工具调用汇总，并检索具体操作记录。</p></div>
+      <div v-if="isHr"><h1>运营与审计</h1><p>查看申请与工具调用汇总，并检索具体操作记录。</p></div>
+      <div v-else><h1>全局审计</h1><p>按业务域查找工具调用，展开记录查看决策和执行详情。</p></div>
     </header>
 
-    <div class="tab-bar" role="tablist" aria-label="运营管理视图">
+    <div v-if="isHr" class="tab-bar" role="tablist" aria-label="运营管理视图">
       <button role="tab" :aria-selected="activeTab === 'metrics'" @click="activeTab = 'metrics'">运营指标</button>
       <button role="tab" :aria-selected="activeTab === 'audit'" @click="showAudit">工具审计</button>
     </div>
 
-    <section v-if="activeTab === 'metrics'" class="metrics-view" :aria-busy="metricsLoading">
+    <section v-if="isHr && activeTab === 'metrics'" class="metrics-view" :aria-busy="metricsLoading">
       <header class="section-toolbar">
         <div><h2>业务概览</h2><p v-if="metrics">{{ metrics.from }} 至 {{ metrics.to }}</p></div>
         <div class="toolbar-actions">
@@ -62,35 +63,50 @@
     <section v-else class="audit-view surface" :aria-busy="auditLoading">
       <header class="audit-toolbar">
         <form class="audit-filters" @submit.prevent="loadAudit">
+          <label class="field"><span>审计域</span>
+            <select v-model="domain" :disabled="auditLoading" @change="loadAudit">
+              <option v-if="!isHr" value="">全部审计域</option>
+              <option v-for="item in domains" :key="item" :value="item">{{ domainLabel(item) }}</option>
+            </select>
+          </label>
           <label class="field"><span>工具名称</span><input v-model.trim="toolName" placeholder="按工具名称筛选" /></label>
-          <label class="field"><span>员工工号</span><input v-model.trim="employeeId" placeholder="例如 E001" /></label>
+          <label v-if="isHr" class="field"><span>员工工号</span><input v-model.trim="employeeId" placeholder="例如 E001" /></label>
+          <label class="field"><span>Trace ID</span><input v-model.trim="traceId" type="search" placeholder="在本次结果中筛选" /></label>
           <label class="field result-limit"><span>记录数量</span>
             <select v-model.number="limit"><option :value="20">20 条</option><option :value="50">50 条</option><option :value="100">100 条</option><option :value="200">200 条</option></select>
           </label>
           <button class="primary-btn" type="submit" :disabled="auditLoading">{{ auditLoading ? '查询中…' : '查询记录' }}</button>
         </form>
-        <p class="audit-count">{{ logs.length }} 条审计记录</p>
+        <p class="audit-count">显示 {{ filteredLogs.length }} / {{ logs.length }} 条审计记录</p>
       </header>
 
       <p v-if="auditError" role="alert" class="error audit-error">{{ auditError }}</p>
       <div class="table-wrap audit-table-wrap">
         <table class="audit-table">
-          <thead><tr><th>时间</th><th>工具</th><th>操作人</th><th>目标员工</th><th>结果</th><th>详情</th></tr></thead>
+          <thead><tr><th>时间</th><th>工具与事件</th><th>操作人</th><th v-if="isHr">目标员工</th><th>结果</th><th>详情</th></tr></thead>
           <tbody>
-            <template v-for="log in logs" :key="log.id">
+            <template v-for="log in filteredLogs" :key="log.id">
               <tr class="audit-record">
                 <td class="time-cell">{{ formatDate(log.createdAt) }}</td>
-                <td class="tool-cell"><strong>{{ log.toolName }}</strong><small>{{ domainLabel(log.domain) }}</small></td>
+                <td class="tool-cell"><strong>{{ log.toolName }}</strong><small>{{ domainLabel(log.domain) }} · {{ log.eventType || '业务调用' }}</small></td>
                 <td><span class="mobile-label">操作人 </span>{{ log.actorId }}</td>
-                <td><span class="mobile-label">目标员工 </span>{{ log.targetEmployeeId || '—' }}</td>
-                <td class="result-cell"><span :class="['result-pill', log.success ? 'result-success' : 'result-failed']">{{ log.success ? '成功' : '失败' }}</span></td>
+                <td v-if="isHr"><span class="mobile-label">目标员工 </span>{{ log.targetEmployeeName }} {{ log.targetEmployeeId || '—' }}</td>
+                <td class="result-cell">
+                  <span :class="['result-pill', resultTone(log)]">{{ resultLabel(log) }}</span>
+                  <small v-if="log.gatewayDecision">{{ log.gatewayDecision }} · {{ log.riskLevel }}</small>
+                </td>
                 <td class="details-cell"><button class="link-button" type="button" :aria-expanded="expandedLogId === log.id" @click="toggleDetails(log.id)">{{ expandedLogId === log.id ? '收起' : '查看' }}</button></td>
               </tr>
-              <tr v-if="expandedLogId === log.id" class="details-row"><td colspan="6">
+              <tr v-if="expandedLogId === log.id" class="details-row"><td :colspan="isHr ? 6 : 5">
+                <div class="decision-details">
+                  <span v-if="log.traceId">Trace ID · {{ log.traceId }}</span>
+                  <span v-if="log.executionStatus">执行状态 · {{ log.executionStatus }}</span>
+                  <span v-if="log.reason">{{ log.reason }}</span>
+                </div>
                 <div class="log-details"><section><h3>输入</h3><pre>{{ prettyJson(log.inputJson) }}</pre></section><section><h3>返回结果</h3><pre>{{ prettyJson(log.resultSummary) }}</pre></section></div>
               </td></tr>
             </template>
-            <tr v-if="!logs.length"><td colspan="6" class="empty-state">{{ auditLoading ? '正在加载审计记录…' : '没有符合条件的记录' }}</td></tr>
+            <tr v-if="!filteredLogs.length"><td :colspan="isHr ? 6 : 5" class="empty-state">{{ auditLoading ? '正在加载审计记录…' : '没有符合条件的记录' }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -108,16 +124,25 @@ import {
 } from "@lucide/vue";
 import { extractErrorMessage, getOperationsMetrics, listToolAuditLogs } from "../services/enterpriseApi";
 import { applicationStatuses } from "../utils/workflow";
-import type { OperationsMetricsResponse, ToolCallAuditLog, UserProfile } from "../types/enterprise";
+import type { OperationsMetricsResponse, GatewayAuditLog, UserProfile } from "../types/enterprise";
 
-defineProps<{ user: UserProfile }>();
+const props = defineProps<{ user: UserProfile }>();
+const isHr = computed(() => props.user.role === "HR");
+const hrDomains = ["agent-gateway", "employee-service", "workflow"];
+const domains = computed(() => isHr.value ? hrDomains : [...hrDomains, "system-admin", "ticket", "knowledge-base", "time"]);
 
-const activeTab = ref<"metrics" | "audit">("metrics");
+const activeTab = ref<"metrics" | "audit">(isHr.value ? "metrics" : "audit");
 const metrics = ref<OperationsMetricsResponse | null>(null);
 const metricsLoading = ref(false);
 const metricsError = ref("");
 const days = ref(7);
-const logs = ref<ToolCallAuditLog[]>([]);
+const logs = ref<GatewayAuditLog[]>([]);
+const traceId = ref("");
+const domain = ref(isHr.value ? "agent-gateway" : "");
+const filteredLogs = computed(() => {
+  const query = traceId.value.toLowerCase();
+  return query ? logs.value.filter(log => log.traceId?.toLowerCase().includes(query)) : logs.value;
+});
 const auditLoading = ref(false);
 const auditError = ref("");
 const toolName = ref("");
@@ -126,10 +151,10 @@ const limit = ref(50);
 const expandedLogId = ref<number | null>(null);
 const maxToolCalls = computed(() => Math.max(1, ...(metrics.value?.topTools.map(tool => tool.total) || [])));
 
-onMounted(loadMetrics);
+onMounted(() => isHr.value ? loadMetrics() : loadAudit());
 
 async function loadMetrics(): Promise<void> {
-  if (metricsLoading.value) return;
+  if (!isHr.value || metricsLoading.value) return;
   metricsLoading.value = true;
   metricsError.value = "";
   try {
@@ -154,7 +179,12 @@ async function loadAudit(): Promise<void> {
   expandedLogId.value = null;
   logs.value = [];
   try {
-    const result = await listToolAuditLogs(toolName.value, employeeId.value, limit.value);
+    const result = await listToolAuditLogs({
+      domain: domain.value || undefined,
+      toolName: toolName.value || undefined,
+      employeeId: employeeId.value || undefined,
+      limit: limit.value
+    });
     logs.value = result.logs;
   } catch (error) {
     auditError.value = `审计记录加载失败，${extractErrorMessage(error)}`;
@@ -182,8 +212,20 @@ function applicationStatusLabel(status: string): string {
 }
 
 function domainLabel(domain: string): string {
-  const labels: Record<string, string> = { workflow: "申请流程", "employee-service": "员工服务", "knowledge-base": "知识库", time: "时间工具", ticket: "服务请求" };
+  const labels: Record<string, string> = { "agent-gateway": "Agent 网关", "system-admin": "系统管理", workflow: "申请流程", "employee-service": "员工服务", "knowledge-base": "知识库", time: "时间工具", ticket: "服务请求" };
   return labels[domain] || domain || "其他";
+}
+
+function resultLabel(log: GatewayAuditLog): string {
+  if (log.executionStatus === "CANCELLED") return "已取消";
+  if (log.executionStatus === "PENDING_CONFIRMATION") return "待确认";
+  if (log.gatewayDecision === "DENY") return "已拦截";
+  return log.success ? "成功" : "失败";
+}
+
+function resultTone(log: GatewayAuditLog): string {
+  if (log.executionStatus === "CANCELLED" || log.executionStatus === "PENDING_CONFIRMATION") return "result-neutral";
+  return log.success ? "result-success" : "result-failed";
 }
 
 function formatDate(value: string): string {
@@ -242,7 +284,7 @@ function toggleDetails(id: number): void {
 .empty-state { padding: 30px 10px; color: #8693a4; font-size: 12px; text-align: center; }
 .audit-view { overflow: hidden; }
 .audit-toolbar { padding: 15px 17px 11px; border-bottom: 1px solid #edf0f4; }
-.audit-filters { display: flex; align-items: flex-end; gap: 11px; }
+.audit-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 11px; }
 .audit-filters .field { flex: 1 1 150px; min-width: 100px; }
 .audit-filters .field input, .audit-filters .field select { width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid #d7e0eb; border-radius: 8px; font-size: 12px; }
 .audit-filters .field span { color: #5a6b82; font-size: 11px; }
@@ -260,6 +302,8 @@ function toggleDetails(id: number): void {
 .result-pill { display: inline-flex; padding: 4px 7px; border-radius: 16px; font-size: 10px; }
 .result-success { color: #1c704c; background: #ebf6ef; }
 .result-failed { color: #a43742; background: #fff0f1; }
+.result-neutral { color: #81500e; background: #fff4e1; }
+.decision-details { display: flex; flex-wrap: wrap; gap: 9px 18px; padding: 14px 14px 0; font-size: 12px; }
 .link-button { padding: 3px 4px; border: 0; color: #315bb2; background: transparent; font-size: 11px; cursor: pointer; }
 .link-button:hover { text-decoration: underline; }
 .details-row td { max-width: none; padding: 0; background: #fafbfd; }

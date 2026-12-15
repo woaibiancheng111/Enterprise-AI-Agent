@@ -11,6 +11,7 @@ ARG VITE_API_BASE_PATH=/api
 ENV VITE_API_BASE_PATH=$VITE_API_BASE_PATH
 
 COPY index.html vite.config.ts tsconfig*.json ./
+COPY public ./public
 COPY src ./src
 RUN npm run build
 

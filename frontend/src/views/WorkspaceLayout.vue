@@ -12,26 +12,34 @@
           <MessageSquareText :size="18" :stroke-width="1.7" aria-hidden="true" />
           <span>AI 助手</span>
         </RouterLink>
-        <RouterLink class="nav-link" :to="{ name: 'people' }" @click="menuOpen = false">
+        <RouterLink v-if="can('EMPLOYEE_SELF_SERVICE')" class="nav-link" :to="{ name: 'people' }" @click="menuOpen = false">
           <UserRound :size="18" :stroke-width="1.7" aria-hidden="true" />
-          <span>{{ isManager ? "员工服务" : "个人服务" }}</span>
+          <span>{{ can('EMPLOYEE_DIRECTORY_READ') ? "员工服务" : "个人服务" }}</span>
+        </RouterLink>
+        <RouterLink v-if="can('EMPLOYEE_SELF_SERVICE')" class="nav-link" :to="{ name: 'tickets' }" @click="menuOpen = false">
+          <Headset :size="18" :stroke-width="1.7" aria-hidden="true" />
+          <span>服务工单</span>
         </RouterLink>
 
-        <template v-if="isManager">
+        <template v-if="can('AUDIT_READ')">
           <p class="nav-heading secondary-heading">管理</p>
-          <RouterLink class="nav-link" :to="{ name: 'approvals' }" @click="menuOpen = false">
+          <RouterLink v-if="can('WORKFLOW_MANAGE')" class="nav-link" :to="{ name: 'approvals' }" @click="menuOpen = false">
             <ClipboardCheck :size="18" :stroke-width="1.7" aria-hidden="true" />
             <span>申请审批</span>
           </RouterLink>
           <RouterLink class="nav-link" :to="{ name: 'operations' }" @click="menuOpen = false">
             <ChartNoAxesCombined :size="18" :stroke-width="1.7" aria-hidden="true" />
-            <span>运营与审计</span>
+            <span>{{ auditTitle }}</span>
           </RouterLink>
-          <RouterLink v-if="isAdmin" class="nav-link" :to="{ name: 'knowledge' }" @click="menuOpen = false">
+          <RouterLink v-if="can('USER_MANAGE')" class="nav-link" :to="{ name: 'users' }" @click="menuOpen = false">
+            <UsersRound :size="18" :stroke-width="1.7" aria-hidden="true" />
+            <span>账号管理</span>
+          </RouterLink>
+          <RouterLink v-if="can('KNOWLEDGE_MANAGE')" class="nav-link" :to="{ name: 'knowledge' }" @click="menuOpen = false">
             <BookOpenText :size="18" :stroke-width="1.7" aria-hidden="true" />
             <span>知识库管理</span>
           </RouterLink>
-          <RouterLink v-if="isAdmin" class="nav-link" :to="{ name: 'integrations' }" @click="menuOpen = false">
+          <RouterLink v-if="can('USER_MANAGE')" class="nav-link" :to="{ name: 'integrations' }" @click="menuOpen = false">
             <Blocks :size="18" :stroke-width="1.7" aria-hidden="true" />
             <span>系统集成</span>
           </RouterLink>
@@ -60,6 +68,10 @@
         <div class="breadcrumb">
           <span>工作区</span><ChevronRight :size="14" aria-hidden="true" /><strong>{{ pageTitle }}</strong>
         </div>
+        <button type="button" :class="['service-state', health]" :disabled="health === 'checking'" title="刷新服务状态" @click="refreshHealth">
+          <span></span>{{ health === 'online' ? '服务在线' : health === 'offline' ? '服务离线' : '检测中…' }}
+          <RefreshCw :size="12" aria-hidden="true" />
+        </button>
         <span class="topbar-account">{{ currentUser.displayName }}</span>
       </header>
 
@@ -75,7 +87,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter, RouterLink, RouterView } from "vue-router";
 import {
   BookOpenText,
@@ -83,24 +95,48 @@ import {
   ChartNoAxesCombined,
   ChevronRight,
   ClipboardCheck,
+  Headset,
   LogOut,
   Menu,
   MessageSquareText,
+  RefreshCw,
   UserRound,
+  UsersRound,
   X
 } from "@lucide/vue";
-import { clearAuthToken } from "../services/enterpriseApi";
+import { checkHealth, clearAuthToken } from "../services/enterpriseApi";
 import { currentUser, setCurrentUser } from "../services/session";
+import type { AccessPermission } from "../types/enterprise";
 
 const route = useRoute();
 const router = useRouter();
 const menuOpen = ref(false);
 const pageContent = ref<HTMLElement | null>(null);
 
-const isManager = computed(() => currentUser.value?.role === "HR" || currentUser.value?.role === "ADMIN");
-const isAdmin = computed(() => currentUser.value?.role === "ADMIN");
+const health = ref<"online" | "offline" | "checking">("checking");
+const auditTitle = computed(() => currentUser.value?.role === "HR" ? "运营与审计" : "全局审计");
 const roleLabel = computed(() => ({ EMPLOYEE: "员工", HR: "人力资源", ADMIN: "系统管理员" }[currentUser.value?.role || ""] || "用户"));
-const pageTitle = computed(() => route.name === "people" && isManager.value ? "员工服务" : route.meta.title);
+const pageTitle = computed(() => {
+  if (route.name === "people" && can("EMPLOYEE_DIRECTORY_READ")) return "员工服务";
+  if (route.name === "operations") return auditTitle.value;
+  return route.meta.title;
+});
+
+function can(permission: AccessPermission): boolean {
+  return currentUser.value?.permissions.includes(permission) ?? false;
+}
+
+onMounted(refreshHealth);
+
+async function refreshHealth() {
+  health.value = "checking";
+  try {
+    const result = await checkHealth();
+    health.value = result.status === "UP" ? "online" : "offline";
+  } catch {
+    health.value = "offline";
+  }
+}
 
 watch(() => route.path, () => {
   menuOpen.value = false;
@@ -146,7 +182,11 @@ async function logout(): Promise<void> {
 .topbar { display: flex; align-items: center; gap: 12px; padding: 0 30px; border-bottom: 1px solid #e7ebf1; background: #fff; }
 .breadcrumb { display: flex; align-items: center; gap: 8px; color: #93a0b1; font-size: 12px; }
 .breadcrumb strong { color: #2c3b50; font-weight: 600; }
-.topbar-account { margin-left: auto; color: #748197; font-size: 12px; }
+.topbar-account { color: #748197; font-size: 12px; }
+.service-state { display: flex; align-items: center; gap: 6px; margin-left: auto; padding: 6px; border: 0; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+.service-state span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.service-state.online span { background: var(--success); }
+.service-state.offline { color: var(--danger); }
 .menu-toggle { display: none; }
 .page-content { min-width: 0; min-height: 0; overflow: auto; padding: 28px 30px 36px; }
 .page-content > * { width: min(100%, 1240px); margin-inline: auto; }

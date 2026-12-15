@@ -1,7 +1,7 @@
 package com.shixi.business.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.shixi.app.EnterpriseApp;
+import com.shixi.business.model.ServiceTicketDraft;
 import com.shixi.business.entity.ServiceTicketEntity;
 import com.shixi.business.mapper.ServiceTicketMapper;
 import com.shixi.security.CurrentUser;
@@ -50,8 +50,8 @@ class ServiceTicketServiceTest {
         assertEquals("SUBMITTED", result.ticket().status());
     }
 
-    private EnterpriseApp.EmployeeTicket ticket() {
-        return new EnterpriseApp.EmployeeTicket("TK-1", "张三", "E001", "技术部", "办公", "设备申请",
+    private ServiceTicketDraft ticket() {
+        return new ServiceTicketDraft("TK-1", "张三", "E001", "技术部", "办公", "设备申请",
                 "申请显示器", "P2", "READY_TO_SUBMIT", "行政服务台", "1 个工作日",
                 List.of("设备型号"), List.of(), List.of("提交服务台"), "2026-09-05T09:00:00");
     }

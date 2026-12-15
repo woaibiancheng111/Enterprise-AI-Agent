@@ -24,6 +24,33 @@ public class SchemaMigrationService implements ApplicationRunner {
         ensureColumn("reimbursement_applications", "reviewer_id", "VARCHAR(64) NULL");
         ensureColumn("reimbursement_applications", "review_comment", "VARCHAR(512) NULL");
         ensureColumn("reimbursement_applications", "reviewed_at", "DATETIME NULL");
+        ensureColumn("tool_call_logs", "trace_id", "VARCHAR(64) NULL");
+        ensureColumn("tool_call_logs", "event_type", "VARCHAR(32) NULL");
+        ensureColumn("tool_call_logs", "gateway_decision", "VARCHAR(32) NULL");
+        ensureColumn("tool_call_logs", "risk_level", "VARCHAR(16) NULL");
+        ensureColumn("tool_call_logs", "execution_status", "VARCHAR(32) NULL");
+        ensureColumn("tool_call_logs", "reason", "VARCHAR(2048) NULL");
+        ensureColumn("tool_call_logs", "target_employee_name", "VARCHAR(64) NULL");
+        // 老库里 reason 只有 512，小于 ToolAuditService 的 2000 字符截断长度，严格模式下写审计会直接抛异常
+        ensureMinimumColumnWidth("tool_call_logs", "reason", 2048, "VARCHAR(2048) NULL");
+        ensureIndex("tool_call_logs", "idx_tool_call_logs_trace_id", "trace_id");
+        ensureIndex("tool_call_logs", "idx_tool_call_logs_gateway_decision", "gateway_decision");
+        ensureIndex("tool_call_logs", "idx_tool_call_logs_event_type", "event_type");
+        ensureIndex("tool_call_logs", "idx_tool_call_logs_execution_status", "execution_status");
+    }
+
+    private void ensureMinimumColumnWidth(String tableName, String columnName, int minimumLength, String definition) {
+        Integer length = jdbcTemplate.queryForObject("""
+                SELECT COALESCE(MAX(CHARACTER_MAXIMUM_LENGTH), 0)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = ?
+                  AND COLUMN_NAME = ?
+                """, Integer.class, tableName, columnName);
+        if (length != null && length > 0 && length < minimumLength) {
+            jdbcTemplate.execute(
+                    "ALTER TABLE " + tableName + " MODIFY COLUMN " + columnName + " " + definition);
+        }
     }
 
     private void ensureColumn(String tableName, String columnName, String definition) {
@@ -36,6 +63,19 @@ public class SchemaMigrationService implements ApplicationRunner {
                 """, Integer.class, tableName, columnName);
         if (count == null || count == 0) {
             jdbcTemplate.execute("ALTER TABLE " + tableName + " ADD COLUMN " + columnName + " " + definition);
+        }
+    }
+
+    private void ensureIndex(String tableName, String indexName, String columnName) {
+        Integer count = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = ?
+                  AND INDEX_NAME = ?
+                """, Integer.class, tableName, indexName);
+        if (count == null || count == 0) {
+            jdbcTemplate.execute("CREATE INDEX " + indexName + " ON " + tableName + " (" + columnName + ")");
         }
     }
 

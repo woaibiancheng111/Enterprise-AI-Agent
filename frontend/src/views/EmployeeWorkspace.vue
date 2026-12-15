@@ -105,7 +105,7 @@
       :key="formType"
       :employee="employee"
       :type="formType"
-      :can-approve="canManage"
+      :can-approve="user.permissions.includes('WORKFLOW_MANAGE')"
       @close="formType = null"
       @submitted="onSubmitted"
     />
@@ -123,12 +123,12 @@ import type { EmployeeCard, EmployeeOverviewResponse, UserProfile, WorkflowAppli
 const props = defineProps<{ user: UserProfile }>();
 const route = useRoute();
 const router = useRouter();
-const canManage = computed(() => props.user.role === "HR" || props.user.role === "ADMIN");
+const canManage = computed(() => props.user.permissions.includes("EMPLOYEE_DIRECTORY_READ"));
 const employees = ref<EmployeeCard[]>([]);
 const departments = ref<string[]>([]);
 const search = ref("");
 const department = ref("all");
-const selectedId = ref(props.user.employeeId || "");
+const selectedId = ref("");
 const overview = ref<EmployeeOverviewResponse | null>(null);
 const employee = computed(() => overview.value?.employee);
 const onBehalf = computed(() => canManage.value && employee.value?.employeeId !== props.user.employeeId);
@@ -155,7 +155,7 @@ const balances = computed(() => {
 onMounted(refreshDirectory);
 
 watch(pendingAction, action => {
-  if (action && canManage.value && selectedId.value !== props.user.employeeId) {
+  if (action && canManage.value) {
     selectedId.value = "";
     overview.value = null;
   }

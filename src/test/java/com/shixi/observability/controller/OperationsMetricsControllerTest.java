@@ -30,7 +30,7 @@ class OperationsMetricsControllerTest {
     }
 
     @Test
-    void metricsRequiresHrOrAdminAndPassesWindow() {
+    void metricsRequiresWorkflowManagerAndPassesWindow() {
         OperationsMetricsResponse expected = new OperationsMetricsResponse(
                 LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 5), LocalDateTime.now(),
                 summary(), summary(), summary(), List.of());
@@ -41,6 +41,9 @@ class OperationsMetricsControllerTest {
         verify(service).snapshot(5);
 
         CurrentUserContext.set(new CurrentUser("U001", "zhangsan", "E001", "张三", "EMPLOYEE"));
+        assertThrows(ForbiddenException.class, () -> controller.metrics(5));
+
+        CurrentUserContext.set(new CurrentUser("U004", "admin", null, "系统管理员", "ADMIN"));
         assertThrows(ForbiddenException.class, () -> controller.metrics(5));
     }
 

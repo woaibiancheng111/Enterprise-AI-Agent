@@ -2,11 +2,6 @@
 application-local.yml
 .mvn-settings.xml
 data/
-/docs/*
-!/docs/architecture.md
-!/docs/deployment.md
-/output/
-/.playwright-cli/
 HELP.md
 .env
 .env.local
@@ -68,9 +63,21 @@ frontend/*.tsbuildinfo
 frontend/vite.config.js
 frontend/vite.config.d.ts
 
+### Private interview material (keep technical docs tracked) ###
+/*面试集训手册.md
+docs/interview-guide.md
+docs/project-story-study-guide.md
+docs/*.doc
+docs/*.docx
+docs/**/*.pdf
+docs/lo_test/
+docs/resume_render/
+
 ### Logs ###
 *.log
 logs/
+output/
+.playwright-cli/
 
 ### Local tool binaries ###
 tools/qdrant/

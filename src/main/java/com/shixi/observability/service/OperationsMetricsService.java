@@ -69,6 +69,8 @@ public class OperationsMetricsService {
 
         List<ToolCallLogEntity> toolCalls = safeList(toolCallLogMapper.selectList(null)).stream()
                 .filter(log -> inWindow(log.getCreatedAt(), from, to, zone))
+                // 一次调用还会产生策略和执行审计。只计工具自身的调用记录及升级前的历史记录。
+                .filter(log -> log.getEventType() == null || "TOOL_INVOCATION".equals(log.getEventType()))
                 .toList();
         List<ServiceTicketEntity> tickets = safeList(serviceTicketMapper.selectList(null)).stream()
                 .filter(ticket -> inWindow(ticketDate(ticket), from, to, zone))

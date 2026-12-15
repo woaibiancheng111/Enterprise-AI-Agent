@@ -106,17 +106,30 @@ CREATE TABLE IF NOT EXISTS service_tickets (
 
 CREATE TABLE IF NOT EXISTS tool_call_logs (
   id BIGINT NOT NULL AUTO_INCREMENT,
+  trace_id VARCHAR(64) NULL,
+  event_type VARCHAR(32) NULL,
+  gateway_decision VARCHAR(32) NULL,
+  risk_level VARCHAR(16) NULL,
+  execution_status VARCHAR(32) NULL,
+  -- 与 ToolAuditService.MAX_TEXT_LENGTH 对齐：列宽小于代码截断长度会让审计写入直接失败
+  reason VARCHAR(2048) NULL,
   tool_name VARCHAR(128) NOT NULL,
   domain VARCHAR(64) NOT NULL,
   actor_id VARCHAR(64) NULL,
   target_employee_id VARCHAR(32) NULL,
+  target_employee_name VARCHAR(64) NULL,
   input_json TEXT NULL,
   result_summary TEXT NULL,
   success TINYINT(1) NOT NULL,
   created_at DATETIME NOT NULL,
   PRIMARY KEY (id),
+  KEY idx_tool_call_logs_trace_id (trace_id),
+  KEY idx_tool_call_logs_gateway_decision (gateway_decision),
+  KEY idx_tool_call_logs_event_type (event_type),
+  KEY idx_tool_call_logs_execution_status (execution_status),
   KEY idx_tool_call_logs_tool_name (tool_name),
   KEY idx_tool_call_logs_actor_id (actor_id),
   KEY idx_tool_call_logs_target_employee (target_employee_id),
+  -- risk_level 只有三个取值，基数太低，单列索引没有收益，刻意不加
   KEY idx_tool_call_logs_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

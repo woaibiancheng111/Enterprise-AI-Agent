@@ -1,9 +1,10 @@
 package com.shixi.controller;
 
-import com.shixi.service.DocumentUploadService;
-import com.shixi.rag.EnterpriseAppVectorStoreConfig;
+import com.shixi.rag.DocumentStorageService;
+import com.shixi.rag.KnowledgeIndexService;
 import com.shixi.rag.service.HybridSearchService;
 import com.shixi.security.CurrentUser;
+import com.shixi.security.AccessPermission;
 import com.shixi.security.CurrentUserContext;
 import com.shixi.security.ForbiddenException;
 import lombok.extern.slf4j.Slf4j;
@@ -22,13 +23,13 @@ import java.util.Map;
 @Slf4j
 public class KnowledgeBaseController {
 
-    private final DocumentUploadService documentUploadService;
-    private final EnterpriseAppVectorStoreConfig vectorStoreConfig;
+    private final DocumentStorageService documentUploadService;
+    private final KnowledgeIndexService vectorStoreConfig;
     private final HybridSearchService hybridSearchService;
 
     public KnowledgeBaseController(
-            DocumentUploadService documentUploadService,
-            EnterpriseAppVectorStoreConfig vectorStoreConfig,
+            DocumentStorageService documentUploadService,
+            KnowledgeIndexService vectorStoreConfig,
             HybridSearchService hybridSearchService) {
         this.documentUploadService = documentUploadService;
         this.vectorStoreConfig = vectorStoreConfig;
@@ -150,7 +151,7 @@ public class KnowledgeBaseController {
 
     private CurrentUser assertAdmin() {
         CurrentUser user = CurrentUserContext.require();
-        if (!user.isAdmin()) {
+        if (!user.hasPermission(AccessPermission.KNOWLEDGE_MANAGE)) {
             throw new ForbiddenException("当前账号无权管理知识库");
         }
         return user;

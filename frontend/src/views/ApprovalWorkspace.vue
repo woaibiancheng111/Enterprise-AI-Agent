@@ -104,7 +104,7 @@ import type {
 import { applicationStatuses, applicationSummary } from "../utils/workflow";
 
 const props = defineProps<{ user: UserProfile }>();
-const canReview = computed(() => props.user.role === "HR" || props.user.role === "ADMIN");
+const canReview = computed(() => props.user.permissions.includes("WORKFLOW_MANAGE"));
 const applications = ref<WorkflowApplication[]>([]);
 const type = ref<WorkflowApplicationType | "all">("all");
 const status = ref<WorkflowApplicationStatus | "all">("PENDING");

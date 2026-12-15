@@ -1,7 +1,7 @@
 <template>
   <section class="ticket-card">
     <div class="ticket-card-head">
-      <div><small>服务请求 · {{ ticket.ticketId }}</small><h3>{{ ticket.title }}</h3></div>
+      <div><small>{{ ticket.requirementType }} · {{ ticket.ticketId }}</small><h3>{{ ticket.title }}</h3></div>
       <span :class="['ticket-state', ticketStateClass(ticket.status)]">{{ ticketStatusLabel(ticket.status) }}</span>
     </div>
     <p>{{ ticket.description }}</p>
@@ -11,6 +11,10 @@
       <div><dt>申请人</dt><dd>{{ ticket.employeeName }}（{{ ticket.employeeId || '未关联' }}）</dd></div>
       <div><dt>响应时限</dt><dd>{{ ticket.sla }}</dd></div>
     </dl>
+    <details v-if="ticket.actionItems.length" class="action-items">
+      <summary>受理后处理步骤</summary>
+      <ol><li v-for="(item, index) in ticket.actionItems" :key="index">{{ item }}</li></ol>
+    </details>
     <div v-if="ticket.missingFields.length" class="ticket-followup">
       <span>还需补充 {{ ticket.missingFields.join('、') }}</span>
       <button class="secondary-btn" type="button" @click="openTicketDetails">补充信息</button>
@@ -45,9 +49,10 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { extractErrorMessage, submitServiceTicket } from "../services/enterpriseApi";
-import type { TicketResponse } from "../types/enterprise";
+import type { ServiceTicketDraft } from "../types/enterprise";
 
-const props = defineProps<{ draft: TicketResponse }>();
+const props = defineProps<{ draft: ServiceTicketDraft }>();
+const emit = defineEmits<{ submitting: [value: boolean]; submitted: [] }>();
 const ticket = ref(props.draft);
 const submitting = ref(false);
 const feedback = ref<{ type: "success" | "error"; text: string }>();
@@ -63,7 +68,7 @@ function openTicketDetails(): void {
   ticketDialog.value?.showModal();
 }
 
-function defaultTicketValue(ticket: TicketResponse, field: string): string {
+function defaultTicketValue(ticket: ServiceTicketDraft, field: string): string {
   const key = field.replace(/\s/g, "");
   if (key.includes("申请人姓名") || key.includes("员工姓名")) return ticket.employeeName;
   if (key.includes("员工工号") || key.includes("员工编号") || key.includes("申请人工号")) return ticket.employeeId || "";
@@ -92,16 +97,19 @@ function submitTicketDetails(): void {
 async function submitTicket(): Promise<void> {
   if (ticket.value.status !== "READY_TO_SUBMIT" || ticket.value.missingFields.length || submitting.value) return;
   submitting.value = true;
+  emit("submitting", true);
   feedback.value = undefined;
   try {
     const result = await submitServiceTicket(ticket.value);
     if (!result.success) throw new Error(result.message);
     ticket.value = result.ticket;
+    emit("submitted");
     feedback.value = { type: "success", text: result.message };
   } catch (error) {
     feedback.value = { type: "error", text: extractErrorMessage(error) };
   } finally {
     submitting.value = false;
+    emit("submitting", false);
   }
 }
 
@@ -129,7 +137,9 @@ function ticketInputType(field: string): "date" | "text" {
 </script>
 
 <style scoped>
-.ticket-card { margin-top: 14px; padding: 15px; border: 1px solid #dfe6ee; border-radius: 10px; background: #fff; }
+.ticket-card { margin-top: 14px; padding: 18px; border: 1px solid #dfe6ee; border-radius: 10px; background: #fff; overflow-wrap: anywhere; }
+.action-items { margin-top: 14px; color: #526783; font-size: 12px; line-height: 1.8; }
+.action-items summary { color: var(--blue); cursor: pointer; }
 .ticket-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 11px; }
 .ticket-card-head small { display: block; color: #74839a; font-size: 11px; }
 .ticket-card h3 { margin: 5px 0 0; color: #2d405c; font-size: 14px; font-weight: 640; }

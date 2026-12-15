@@ -1,17 +1,20 @@
 package com.shixi.security;
 
+import com.shixi.business.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
-import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 @Component
-public class JwtAuthenticationInterceptor implements HandlerInterceptor {
+public class JwtAuthenticationInterceptor implements AsyncHandlerInterceptor {
 
     private final JwtTokenService jwtTokenService;
+    private final AuthService authService;
 
-    public JwtAuthenticationInterceptor(JwtTokenService jwtTokenService) {
+    public JwtAuthenticationInterceptor(JwtTokenService jwtTokenService, AuthService authService) {
         this.jwtTokenService = jwtTokenService;
+        this.authService = authService;
     }
 
     @Override
@@ -21,8 +24,13 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
         }
 
         String token = extractToken(request);
-        CurrentUserContext.set(jwtTokenService.parse(token));
+        CurrentUserContext.set(authService.requireActiveSession(jwtTokenService.parse(token)));
         return true;
+    }
+
+    @Override
+    public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        CurrentUserContext.clear();
     }
 
     @Override
@@ -35,10 +43,6 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
         if (authorization != null && authorization.startsWith("Bearer ")) {
             return authorization.substring("Bearer ".length()).trim();
         }
-        String accessToken = request.getParameter("access_token");
-        if (accessToken != null && !accessToken.isBlank()) {
-            return accessToken.trim();
-        }
         throw new UnauthorizedException("请先登录");
     }
 
@@ -46,8 +50,6 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
         String path = normalizePath(request);
         return path.equals("/auth/login")
                 || path.equals("/enterprise/health")
-                || path.equals("/mcp/message")
-                || path.equals("/sse")
                 || path.startsWith("/swagger-ui")
                 || path.startsWith("/v3/api-docs")
                 || path.startsWith("/webjars")

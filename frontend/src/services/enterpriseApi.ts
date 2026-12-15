@@ -1,51 +1,45 @@
-import axios from "axios";
+import { isAxiosError } from "axios";
 import type {
-  DigitalTeamResponse,
   EmployeeListResponse,
   EmployeeOverviewResponse,
+  GatewayAuditListResponse,
+  GatewayCitation,
+  GatewayPolicyCard,
+  GatewayToolResponse,
   LoginResponse,
   McpStatus,
   McpToolCard,
+  OperationsMetricsResponse,
   ReviewRequest,
   ReviewResponse,
+  ServiceTicketDraft,
   SubmitLeaveRequest,
   SubmitApplicationResponse,
   SubmitReimbursementRequest,
   SubmitTicketResponse,
-  TicketResponse,
+  UserAccount,
+  UserAccountListResponse,
   UserProfile,
-  WorkflowApplicationListResponse,
-  OperationsMetricsResponse,
-  ToolCallAuditResponse
+  UserRole,
+  WorkflowApplicationListResponse
 } from "../types/enterprise";
+import { http, setAuthToken } from "./http";
 
-const API_BASE_PATH = import.meta.env.VITE_API_BASE_PATH || "/api";
-const TOKEN_STORAGE_KEY = "enterprise_ai_agent_token";
+export { getAuthToken, clearAuthToken } from "./http";
 
-const http = axios.create({
-  baseURL: API_BASE_PATH,
-  timeout: 60000
-});
-
-http.interceptors.request.use((config) => {
-  const token = getAuthToken();
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+export function extractErrorMessage(error: unknown): string {
+  if (isAxiosError(error)) {
+    const data = error.response?.data;
+    if (data?.message) return data.message;
+    if (data?.error) return data.error;
+    if (error.response?.status) return `请求失败（HTTP ${error.response.status}）`;
+    if (error.code === "ECONNABORTED") return "请求超时，请稍后重试。";
+    return error.message || "网络请求失败，请稍后重试。";
   }
-  return config;
-});
-
-export function getAuthToken(): string {
-  return localStorage.getItem(TOKEN_STORAGE_KEY) || "";
+  return error instanceof Error ? error.message : "未知错误";
 }
 
-export function setAuthToken(token: string): void {
-  localStorage.setItem(TOKEN_STORAGE_KEY, token);
-}
-
-export function clearAuthToken(): void {
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
-}
+// ==================== 认证与账号 ====================
 
 export async function login(username: string, password: string): Promise<LoginResponse> {
   const { data } = await http.post<LoginResponse>("/auth/login", { username, password });
@@ -58,79 +52,64 @@ export async function getCurrentUser(): Promise<UserProfile> {
   return data;
 }
 
+export async function listUserAccounts(): Promise<UserAccount[]> {
+  const { data } = await http.get<UserAccountListResponse>("/admin/users");
+  return data.users;
+}
+
+export async function updateUserAccess(
+  userId: string,
+  access: { role?: UserRole; enabled?: boolean }
+): Promise<UserAccount> {
+  const { data } = await http.patch<UserAccount>(
+    `/admin/users/${encodeURIComponent(userId)}/access`,
+    access
+  );
+  return data;
+}
+
+export async function checkHealth(): Promise<{ status: string; service: string }> {
+  const { data } = await http.get<{ status: string; service: string }>("/enterprise/health");
+  return data;
+}
+
+// ==================== Agent 网关 ====================
+
+export async function requestGatewayTool(message: string, chatId: string): Promise<GatewayToolResponse> {
+  const { data } = await http.post<GatewayToolResponse>("/gateway/tool-chat", { message, chatId });
+  return data;
+}
+
+export async function confirmGatewayTool(confirmationToken: string, chatId: string): Promise<GatewayToolResponse> {
+  const { data } = await http.post<GatewayToolResponse>("/gateway/tool-chat/confirm", { confirmationToken, chatId });
+  return data;
+}
+
+export async function cancelGatewayTool(confirmationToken: string, chatId: string): Promise<GatewayToolResponse> {
+  const { data } = await http.post<GatewayToolResponse>("/gateway/tool-chat/cancel", { confirmationToken, chatId });
+  return data;
+}
+
+export async function listGatewayPolicies(): Promise<GatewayPolicyCard[]> {
+  const { data } = await http.get<GatewayPolicyCard[]>("/gateway/policies");
+  return data;
+}
+
+export async function listToolAuditLogs(filters: {
+  domain?: string;
+  toolName?: string;
+  employeeId?: string;
+  limit: number;
+}): Promise<GatewayAuditListResponse> {
+  const { data } = await http.get<GatewayAuditListResponse>("/audit/tool-calls", {
+    params: filters
+  });
+  return data;
+}
+
 export async function getOperationsMetrics(days = 7): Promise<OperationsMetricsResponse> {
   const { data } = await http.get<OperationsMetricsResponse>("/enterprise/metrics", { params: { days } });
   return data;
-}
-
-export async function listToolAuditLogs(
-  toolName = "",
-  employeeId = "",
-  limit = 50
-): Promise<ToolCallAuditResponse> {
-  const { data } = await http.get<ToolCallAuditResponse>("/audit/tool-calls", {
-    params: { toolName: toolName || undefined, employeeId: employeeId || undefined, limit }
-  });
-  return data;
-}
-
-export function extractErrorMessage(error: unknown): string {
-  if (axios.isAxiosError(error)) {
-    const data = error.response?.data as { message?: string; error?: string } | undefined;
-    if (data?.message) return data.message;
-    if (data?.error) return data.error;
-    if (error.response?.status) return `请求失败（HTTP ${error.response.status}）`;
-    return error.message || "网络请求失败，请稍后重试。";
-  }
-  return error instanceof Error ? error.message : "未知错误";
-}
-
-export async function submitServiceTicket(ticket: TicketResponse): Promise<SubmitTicketResponse> {
-  const { data } = await http.post<SubmitTicketResponse>("/enterprise/ticket/submit", ticket);
-  return data;
-}
-
-export async function requestDigitalTeam(
-  message: string,
-  chatId: string,
-  topK?: number
-): Promise<DigitalTeamResponse> {
-  const { data } = await http.post<DigitalTeamResponse>("/enterprise/team-chat", { message, chatId, topK });
-  return data;
-}
-
-export async function streamPolicyAnswer(
-  message: string,
-  chatId: string,
-  onChunk: (text: string) => void,
-  signal: AbortSignal
-): Promise<void> {
-  const { data } = await http.get<ReadableStream<BufferSource>>("/enterprise/rag-chat/stream", {
-    adapter: "fetch",
-    responseType: "stream",
-    params: { message, chatId },
-    signal
-  });
-  const reader = data.pipeThrough(new TextDecoderStream()).getReader();
-  let pending = "";
-  try {
-    // 按 SSE 空行分隔事件，单次读取可能只包含部分事件，也可能包含多个事件。
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error("制度查询中断，请重新提问。");
-      const events = (pending + value).split(/\r?\n\r?\n/);
-      pending = events.pop() || "";
-      for (const event of events) {
-        const lines = event.split(/\r?\n/);
-        if (lines.some(line => /^event: *done$/.test(line))) return;
-        const text = lines.filter(line => line.startsWith("data:"))
-          .map(line => line.replace(/^data: ?/, "")).join("\n");
-        if (text) onChunk(text);
-      }
-    }
-  } finally {
-    await reader.cancel();
-  }
 }
 
 export async function getMcpStatus(): Promise<McpStatus> {
@@ -143,7 +122,44 @@ export async function listMcpTools(): Promise<McpToolCard[]> {
   return data.tools;
 }
 
-// ==================== 知识库管理 API ====================
+export async function streamPolicyAnswer(
+  message: string,
+  onChunk: (text: string) => void,
+  onSources: (sources: GatewayCitation[]) => void,
+  signal: AbortSignal
+): Promise<void> {
+  const { data } = await http.post<ReadableStream<BufferSource>>("/rag/chat/stream", { message }, {
+    adapter: "fetch",
+    responseType: "stream",
+    headers: { Accept: "text/event-stream" },
+    signal
+  });
+  const reader = data.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  try {
+    // 一个网络分片可能跨越多个 SSE 事件，也可能只包含半个事件。
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("制度查询中断，请重新提问。");
+      const events = (pending + value).split(/\r?\n\r?\n/);
+      pending = events.pop() || "";
+      for (const event of events) {
+        const lines = event.split(/\r?\n/);
+        const type = lines.find(line => line.startsWith("event:"))?.slice(6).trim();
+        const payload = lines.filter(line => line.startsWith("data:"))
+          .map(line => line.slice(5)).join("\n");
+        if (type === "done") return;
+        if (type === "error") throw new Error(payload || "制度查询失败，请稍后重试。");
+        if (type === "sources") onSources(JSON.parse(payload));
+        if (type === "chunk") onChunk(payload);
+      }
+    }
+  } finally {
+    await reader.cancel();
+  }
+}
+
+// ==================== 知识库管理 ====================
 
 export interface DocumentListResponse {
   success: boolean;
@@ -166,17 +182,16 @@ export async function listDocuments(): Promise<DocumentListResponse> {
 export async function uploadDocument(file: File): Promise<UploadResponse> {
   const formData = new FormData();
   formData.append("file", file);
-
   const { data } = await http.post<UploadResponse>("/knowledge/upload", formData, {
-    headers: {
-      "Content-Type": "multipart/form-data"
-    }
+    headers: { "Content-Type": "multipart/form-data" }
   });
   return data;
 }
 
 export async function deleteDocument(filename: string): Promise<{ success: boolean; message: string }> {
-  const { data } = await http.delete<{ success: boolean; message: string }>(`/knowledge/file/${encodeURIComponent(filename)}`);
+  const { data } = await http.delete<{ success: boolean; message: string }>(
+    `/knowledge/file/${encodeURIComponent(filename)}`
+  );
   return data;
 }
 
@@ -185,7 +200,7 @@ export async function reloadKnowledgeBase(): Promise<{ success: boolean; message
   return data;
 }
 
-// ==================== 审批管理 API ====================
+// ==================== 审批流程 ====================
 
 export async function listWorkflowApplications(
   type: "all" | "leave" | "reimbursement",
@@ -197,16 +212,12 @@ export async function listWorkflowApplications(
   return data;
 }
 
-export async function submitLeaveApplication(
-  request: SubmitLeaveRequest
-): Promise<SubmitApplicationResponse> {
+export async function submitLeaveApplication(request: SubmitLeaveRequest): Promise<SubmitApplicationResponse> {
   const { data } = await http.post<SubmitApplicationResponse>("/workflow/leave", request);
   return data;
 }
 
-export async function submitReimbursement(
-  request: SubmitReimbursementRequest
-): Promise<SubmitApplicationResponse> {
+export async function submitReimbursement(request: SubmitReimbursementRequest): Promise<SubmitApplicationResponse> {
   const { data } = await http.post<SubmitApplicationResponse>("/workflow/reimbursement", request);
   return data;
 }
@@ -215,7 +226,10 @@ export async function reviewLeaveApplication(
   applicationId: string,
   request: ReviewRequest
 ): Promise<ReviewResponse> {
-  const { data } = await http.post<ReviewResponse>(`/workflow/leave/${encodeURIComponent(applicationId)}/review`, request);
+  const { data } = await http.post<ReviewResponse>(
+    `/workflow/leave/${encodeURIComponent(applicationId)}/review`,
+    request
+  );
   return data;
 }
 
@@ -230,7 +244,7 @@ export async function reviewReimbursementApplication(
   return data;
 }
 
-// ==================== 员工视图 API ====================
+// ==================== 员工视图 ====================
 
 export async function listEmployees(
   keyword: string = "",
@@ -249,5 +263,17 @@ export async function getMyEmployeeOverview(): Promise<EmployeeOverviewResponse>
 
 export async function getEmployeeOverview(employeeId: string): Promise<EmployeeOverviewResponse> {
   const { data } = await http.get<EmployeeOverviewResponse>(`/employees/${encodeURIComponent(employeeId)}/overview`);
+  return data;
+}
+
+// ==================== 服务工单 ====================
+
+export async function draftServiceTicket(message: string): Promise<ServiceTicketDraft> {
+  const { data } = await http.post<ServiceTicketDraft>("/tickets/draft", { message });
+  return data;
+}
+
+export async function submitServiceTicket(ticket: ServiceTicketDraft): Promise<SubmitTicketResponse> {
+  const { data } = await http.post<SubmitTicketResponse>("/tickets", ticket);
   return data;
 }

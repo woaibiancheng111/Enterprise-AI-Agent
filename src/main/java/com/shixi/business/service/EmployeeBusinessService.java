@@ -116,6 +116,9 @@ public class EmployeeBusinessService {
         if (startDate.getYear() < 1000 || endDate.getYear() > 9999) {
             return new LeaveApplicationResult(false, "请假日期范围超出数据库支持的年份（1000 至 9999）", null);
         }
+        if (reason == null || reason.isBlank() || reason.strip().length() > 512) {
+            return new LeaveApplicationResult(false, "请假原因不能为空且不能超过 512 个字符", null);
+        }
 
         int days = Math.toIntExact(endDate.toEpochDay() - startDate.toEpochDay() + 1);
         String normalizedLeaveType = normalizeCode(leaveType);
@@ -143,7 +146,7 @@ public class EmployeeBusinessService {
                 startDate,
                 endDate,
                 days,
-                reason,
+                reason.strip(),
                 "PENDING",
                 LocalDate.now(),
                 null,
@@ -381,8 +384,8 @@ public class EmployeeBusinessService {
             throw new IllegalStateException("非待审批状态不能重复审批");
         }
         normalizeDecision(decision);
-        if (comment == null || comment.isBlank()) {
-            throw new IllegalArgumentException("审批意见不能为空");
+        if (comment == null || comment.isBlank() || comment.trim().length() > 512) {
+            throw new IllegalArgumentException("审批意见不能为空且不能超过 512 个字符");
         }
     }
 

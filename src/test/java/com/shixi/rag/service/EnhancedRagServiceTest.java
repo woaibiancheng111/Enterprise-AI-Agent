@@ -1,5 +1,6 @@
 package com.shixi.rag.service;
 
+import com.shixi.controller.RagController;
 import com.shixi.rag.model.HybridSearchConfig;
 import com.shixi.rag.model.SearchResult;
 import org.junit.jupiter.api.Test;
@@ -9,6 +10,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.http.codec.ServerSentEvent;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
@@ -40,7 +42,7 @@ class EnhancedRagServiceTest {
     }
 
     @Test
-    void syncAndStreamUseTheSamePromptAndAppendCitationsAfterAnswer() {
+    void syncAndStreamSharePromptAndReturnSourcesFromTheirSingleRetrieval() {
         ChatModel model = mock(ChatModel.class);
         HybridSearchService search = mock(HybridSearchService.class);
         HybridSearchConfig defaults = HybridSearchConfig.builder()
@@ -55,13 +57,23 @@ class EnhancedRagServiceTest {
         when(model.stream(any(Prompt.class))).thenReturn(Flux.just(response("制度"), response("答复")));
 
         String question = "报销需要哪些材料？";
-        String answer = service.chat(question, "user-U001-chat-1", 2);
-        List<String> chunks = service.streamChat(question, "user-U001-chat-1", 2).collectList().block();
+        EnhancedRagService.RagAnswer answer = service.answer(question, 2);
+        List<ServerSentEvent<Object>> events = new RagController(service)
+                .stream(new RagController.RagChatRequest(question, 2)).collectList().block();
 
-        assertEquals("制度答复\n\n---\n【参考来源】\n[1] expense-reimbursement.md (2处相关)\n", answer);
-        assertEquals(answer, String.join("", chunks));
-        assertTrue(chunks.getLast().contains("【参考来源】"));
+        assertEquals("制度答复", answer.answer());
+        assertEquals(2, answer.retrieval().getResults().size());
+        assertEquals(List.of("sources", "chunk", "chunk", "done"), events.stream().map(ServerSentEvent::event).toList());
+        List<?> sources = (List<?>) events.getFirst().data();
+        assertEquals(2, sources.size());
+        RagController.SearchHit citation = (RagController.SearchHit) sources.getLast();
+        assertEquals("expense-reimbursement.md", citation.sourceFile());
+        assertEquals(1, citation.chunkIndex());
+        assertTrue(citation.citation().contains("第二条报销政策片段"));
+        assertEquals(List.of("制度", "答复", "[DONE]"), events.stream().skip(1).map(ServerSentEvent::data).toList());
         verify(model).call(argThat((Prompt prompt) -> prompt.getContents().contains("第二条报销政策片段")
+                && !prompt.getContents().contains("无关片段")));
+        verify(model).stream(argThat((Prompt prompt) -> prompt.getContents().contains("第二条报销政策片段")
                 && !prompt.getContents().contains("无关片段")));
         verify(search, times(2)).search(eq(question), argThat(config -> config.getVectorTopK() == 8
                 && config.getKeywordWeight() == 0.7 && !config.isEnableQueryRewrite()));

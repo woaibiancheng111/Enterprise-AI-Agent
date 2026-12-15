@@ -31,8 +31,10 @@ public class QueryRewriter {
             Map.entry("报销", List.of("费用", "票据", "发票", "补贴")),
             Map.entry("差旅", List.of("出差", "外出", "公务旅行")),
             Map.entry("工资", List.of("薪资", "薪酬", "收入", "报酬")),
+            Map.entry("薪资", List.of("工资", "薪酬", "收入", "报酬")),
             Map.entry("福利", List.of("待遇", "补贴", "保险", "社保")),
             Map.entry("加班", List.of("超时工作", "额外工作时间")),
+            Map.entry("加班费", List.of("加班补贴", "加班工资", "超时补贴")),
             Map.entry("调休", List.of("补休", "换休")),
             Map.entry("打卡", List.of("考勤", "签到", "签退")),
             Map.entry("离职", List.of("辞职", "离开公司", "终止合同")),
@@ -47,16 +49,16 @@ public class QueryRewriter {
     );
 
     /**
-     * 常见查询错误纠正
+     * 常见查询错误纠正。
+     *
+     * 这里只放真正的错别字：纠正是"替换"，会丢掉原词。
+     * 同义关系（薪资/工资、加班费/加班补贴）一律走 {@link #SYNONYMS} 做扩展，保留原词的同时增加召回；
+     * 语义改写（旷工 → 请假）更不能放进来，那会让用户问旷工却检索到请假制度，返回错误的依据。
      */
     private static final Map<String, String> QUERY_CORRECTIONS = Map.ofEntries(
             Map.entry("销报", "报销"),
             Map.entry("年家", "年假"),
-            Map.entry("并假", "病假"),
-            Map.entry("旷工", "请假"),
-            Map.entry("薪资", "工资"),
-            Map.entry("工资", "薪资"),
-            Map.entry("加班费", "加班补贴")
+            Map.entry("并假", "病假")
     );
 
     /**
@@ -228,7 +230,10 @@ public class QueryRewriter {
     }
 
     /**
-     * 去除停用词
+     * 去除停用词。
+     *
+     * 已知局限：按空白切分，中文连写的"年假怎么算"整句是一个 token，实际剔不掉任何停用词，
+     * 只对空格分隔的输入生效。要真正生效需要引入中文分词器，当前刻意不引入。
      */
     private String filterStopWords(String query) {
         StringBuilder result = new StringBuilder();

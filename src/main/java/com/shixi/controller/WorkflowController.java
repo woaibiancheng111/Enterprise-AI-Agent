@@ -3,6 +3,7 @@ package com.shixi.controller;
 import com.shixi.business.service.EmployeeBusinessService;
 import com.shixi.business.service.ToolAuditService;
 import com.shixi.security.CurrentUser;
+import com.shixi.security.AccessPermission;
 import com.shixi.security.CurrentUserContext;
 import com.shixi.security.ForbiddenException;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,7 +37,7 @@ public class WorkflowController {
     public Object applications(
             @RequestParam(defaultValue = "all") String type,
             @RequestParam(defaultValue = "all") String status) {
-        assertHrOrAdmin();
+        requireWorkflowManager();
         List<EmployeeBusinessService.WorkflowApplication> applications =
                 employeeBusinessService.listWorkflowApplications(type, status);
         return Map.of(
@@ -51,8 +52,8 @@ public class WorkflowController {
     public SubmitLeaveResponse submitLeave(@RequestBody SubmitLeaveRequest request) {
         CurrentUser user = CurrentUserContext.require();
         String employeeId = resolveEmployeeId(user, request.employeeId());
-        if (request.autoApprove() && !user.isHr() && !user.isAdmin()) {
-            throw new ForbiddenException("只有 HR/Admin 可以启用自动审批");
+        if (request.autoApprove() && !user.hasPermission(AccessPermission.WORKFLOW_MANAGE)) {
+            throw new ForbiddenException("只有 HR 可以启用自动审批");
         }
 
         EmployeeBusinessService.LeaveApplicationResult submitResult = employeeBusinessService.applyLeave(
@@ -105,7 +106,7 @@ public class WorkflowController {
     public EmployeeBusinessService.ReviewResult reviewLeave(
             @PathVariable String applicationId,
             @RequestBody ReviewRequest request) {
-        CurrentUser reviewer = assertHrOrAdmin();
+        CurrentUser reviewer = requireWorkflowManager();
         EmployeeBusinessService.ReviewResult result = employeeBusinessService.reviewLeaveApplication(
                 applicationId,
                 request.decision(),
@@ -121,7 +122,7 @@ public class WorkflowController {
     public EmployeeBusinessService.ReviewResult reviewReimbursement(
             @PathVariable String applicationId,
             @RequestBody ReviewRequest request) {
-        CurrentUser reviewer = assertHrOrAdmin();
+        CurrentUser reviewer = requireWorkflowManager();
         EmployeeBusinessService.ReviewResult result = employeeBusinessService.reviewReimbursementApplication(
                 applicationId,
                 request.decision(),
@@ -132,10 +133,10 @@ public class WorkflowController {
         return result;
     }
 
-    private CurrentUser assertHrOrAdmin() {
+    private CurrentUser requireWorkflowManager() {
         CurrentUser user = CurrentUserContext.require();
-        if (!user.isHr() && !user.isAdmin()) {
-            throw new ForbiddenException("当前账号无权访问审批管理");
+        if (!user.hasPermission(AccessPermission.WORKFLOW_MANAGE)) {
+            throw new ForbiddenException("当前账号无权管理员工审批");
         }
         return user;
     }
@@ -181,6 +182,9 @@ public class WorkflowController {
     }
 
     private String resolveEmployeeId(CurrentUser user, String requestedId) {
+        if (!user.hasPermission(AccessPermission.EMPLOYEE_SELF_SERVICE)) {
+            throw new ForbiddenException("当前账号无权提交员工申请");
+        }
         String employeeId = requestedId == null || requestedId.isBlank() ? user.employeeId() : requestedId.strip();
         if (employeeId == null || employeeId.isBlank()) {
             throw new IllegalArgumentException("员工工号不能为空");

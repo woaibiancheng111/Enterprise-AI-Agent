@@ -1,116 +1,4 @@
-export type ReimbursementType = "TRAVEL" | "MEAL" | "TRANSPORT" | "OFFICE" | "OTHER";
-
-export interface SubmitReimbursementRequest {
-  employeeId: string;
-  type: ReimbursementType;
-  amount: number;
-  description: string;
-  invoiceNumber?: string;
-}
-
-export interface TicketResponse {
-  ticketId: string;
-  employeeName: string;
-  employeeId: string | null;
-  department: string;
-  requirementType: string;
-  title: string;
-  description: string;
-  priority: string;
-  status: string;
-  assigneeGroup: string;
-  sla: string;
-  requiredFields: string[];
-  missingFields: string[];
-  actionItems: string[];
-  createdAt: string;
-}
-
-export interface SubmitTicketResponse {
-  success: boolean;
-  message: string;
-  ticket: TicketResponse;
-  submittedAt: string;
-}
-
-export interface SentimentSignal {
-  score: number;
-  riskLevel: "LOW" | "MEDIUM" | "HIGH" | string;
-  signals: string[];
-}
-
-export interface RouteDecision {
-  routeType: string;
-  priority: string;
-  assignee: string;
-  reason: string;
-}
-
-export interface CitationCard {
-  sourceFile: string;
-  sourceType: string;
-  score: number;
-  highlight: string;
-  chunkIndex: number;
-}
-
-export interface AgentStep {
-  code: string;
-  name: string;
-  title: string;
-  status: string;
-  summary: string;
-  output: string;
-}
-
-export interface TrackerInsight {
-  knowledgeGap: boolean;
-  actions: string[];
-}
-
-export interface DigitalTeamResponse {
-  success: boolean;
-  chatId: string;
-  query: string;
-  rewrittenQuery: string;
-  intentType: string;
-  sentiment: SentimentSignal;
-  route: RouteDecision;
-  citations: CitationCard[];
-  steps: AgentStep[];
-  tracker: TrackerInsight;
-  answer: string;
-  ticket?: TicketResponse | null;
-  elapsedMs: number;
-  createdAt: string;
-}
-
-export interface McpStatus {
-  enabled: boolean;
-  serverName: string;
-  serverType: string;
-  sseEndpoint: string;
-  messageEndpoint: string;
-  toolCount: number;
-  domains: string[];
-  checkedAt: string;
-}
-
-export interface McpToolCard {
-  name: string;
-  domain: string;
-  description: string;
-  inputSchema: string;
-}
-
-export interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  error?: string;
-  references?: string;
-  teamResponse?: DigitalTeamResponse;
-}
+// ==================== 身份与权限 ====================
 
 export interface UserProfile {
   userId: string;
@@ -118,13 +6,121 @@ export interface UserProfile {
   employeeId: string | null;
   displayName: string;
   role: "EMPLOYEE" | "HR" | "ADMIN" | string;
+  permissions: AccessPermission[];
 }
+
+export type AccessPermission =
+  | "EMPLOYEE_SELF_SERVICE"
+  | "EMPLOYEE_DIRECTORY_READ"
+  | "WORKFLOW_MANAGE"
+  | "AUDIT_READ"
+  | "KNOWLEDGE_MANAGE"
+  | "USER_MANAGE";
+
+export type UserRole = "EMPLOYEE" | "HR" | "ADMIN";
 
 export interface LoginResponse {
   token: string;
   expiresAt: number;
   user: UserProfile;
 }
+
+// ==================== Agent 网关 ====================
+
+export interface GatewayToolResponse {
+  success: boolean;
+  responseType: "KNOWLEDGE" | "BUSINESS_TOOL" | string;
+  traceId: string;
+  decision: "ALLOW" | "DENY" | "NEED_CONFIRMATION" | string;
+  riskLevel: "LOW" | "MEDIUM" | "HIGH" | string;
+  executionStatus: "NOT_EXECUTED" | "PENDING_CONFIRMATION" | "CANCELLED" | "SUCCEEDED" | "FAILED" | string;
+  toolName: string | null;
+  targetEmployeeId: string | null;
+  targetEmployeeName: string | null;
+  reason: string;
+  confirmationRequired: boolean;
+  confirmationToken: string | null;
+  expiresAt: string | null;
+  content: string;
+  citations: GatewayCitation[];
+  rewrittenQuery: string | null;
+  searchStrategy: string | null;
+  retrievalTimeMs: number | null;
+}
+
+export interface GatewayCitation {
+  sourceFile: string;
+  sourceType: string;
+  score: number;
+  highlight: string;
+  chunkIndex?: number;
+  content?: string;
+  citation?: string;
+}
+
+export interface GatewayPolicyCard {
+  code: string;
+  name: string;
+  tools: string;
+  riskLevel: "LOW" | "MEDIUM" | "HIGH" | string;
+  rule: string;
+  decisionFlow: string;
+  confirmationRequired: boolean;
+}
+
+export interface GatewayAuditLog {
+  id: number;
+  traceId: string | null;
+  eventType:
+    | "POLICY_DECISION"
+    | "TOOL_EXECUTION"
+    | "TOOL_INVOCATION"
+    | "TOOL_LAYER_DENY"
+    | "KNOWLEDGE_RESPONSE"
+    | "CONFIRMATION_REJECTED"
+    | "CONFIRMATION_CANCELLED"
+    | string
+    | null;
+  gatewayDecision: "ALLOW" | "DENY" | "NEED_CONFIRMATION" | string | null;
+  riskLevel: "LOW" | "MEDIUM" | "HIGH" | string | null;
+  executionStatus: "NOT_EXECUTED" | "PENDING_CONFIRMATION" | "CANCELLED" | "SUCCEEDED" | "FAILED" | string | null;
+  reason: string | null;
+  toolName: string;
+  domain: string;
+  actorId: string;
+  targetEmployeeId: string | null;
+  targetEmployeeName: string | null;
+  inputJson: string | null;
+  resultSummary: string | null;
+  success: boolean;
+  createdAt: string;
+}
+
+export interface GatewayAuditListResponse {
+  success: boolean;
+  count: number;
+  logs: GatewayAuditLog[];
+}
+
+// ==================== 账号管理 ====================
+
+export interface UserAccount {
+  userId: string;
+  username: string;
+  employeeId: string | null;
+  displayName: string;
+  role: UserRole;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface UserAccountListResponse {
+  success: boolean;
+  count: number;
+  users: UserAccount[];
+}
+
+// ==================== 审批流程 ====================
 
 export type WorkflowApplicationType = "leave" | "reimbursement";
 export type WorkflowApplicationStatus = "PENDING" | "APPROVED" | "REJECTED";
@@ -160,6 +156,12 @@ export interface ReviewRequest {
   comment: string;
 }
 
+export interface ReviewResponse {
+  success: boolean;
+  message: string;
+  application: WorkflowApplication;
+}
+
 export interface SubmitLeaveRequest {
   employeeId: string;
   leaveType: "ANNUAL" | "SICK" | "PERSONAL" | "MARRIAGE" | "MATERNITY";
@@ -169,10 +171,14 @@ export interface SubmitLeaveRequest {
   autoApprove: boolean;
 }
 
-export interface ReviewResponse {
-  success: boolean;
-  message: string;
-  application: WorkflowApplication;
+export type ReimbursementType = "TRAVEL" | "MEAL" | "TRANSPORT" | "OFFICE" | "OTHER";
+
+export interface SubmitReimbursementRequest {
+  employeeId: string;
+  type: ReimbursementType;
+  amount: number;
+  description: string;
+  invoiceNumber?: string;
 }
 
 export interface SubmitApplicationResponse {
@@ -180,6 +186,8 @@ export interface SubmitApplicationResponse {
   message: string;
   application: WorkflowApplication | null;
 }
+
+// ==================== 员工视图 ====================
 
 export interface EmployeeCard {
   employeeId: string;
@@ -218,6 +226,36 @@ export interface EmployeeOverviewResponse {
   };
 }
 
+// ==================== 服务工单 ====================
+
+/** 与后端 ServiceTicketDraft 一一对应的工单草稿。 */
+export interface ServiceTicketDraft {
+  ticketId: string;
+  employeeName: string;
+  employeeId: string | null;
+  department: string;
+  requirementType: string;
+  title: string;
+  description: string;
+  priority: string;
+  status: "NEED_MORE_INFO" | "READY_TO_SUBMIT" | "SUBMITTED" | string;
+  assigneeGroup: string;
+  sla: string;
+  requiredFields: string[];
+  missingFields: string[];
+  actionItems: string[];
+  createdAt: string;
+}
+
+export interface SubmitTicketResponse {
+  success: boolean;
+  message: string;
+  ticket: ServiceTicketDraft;
+  submittedAt: string;
+}
+
+// ==================== 运营指标与 MCP ====================
+
 export interface OperationsMetricsResponse {
   from: string;
   to: string;
@@ -243,20 +281,20 @@ export interface ToolUsage {
   successRate: number;
 }
 
-export interface ToolCallAuditLog {
-  id: number;
-  toolName: string;
-  domain: string;
-  actorId: string;
-  targetEmployeeId: string | null;
-  inputJson: string | null;
-  resultSummary: string | null;
-  success: boolean;
-  createdAt: string;
+export interface McpStatus {
+  enabled: boolean;
+  serverName: string;
+  serverType: string;
+  sseEndpoint: string;
+  messageEndpoint: string;
+  toolCount: number;
+  domains: string[];
+  checkedAt: string;
 }
 
-export interface ToolCallAuditResponse {
-  success: boolean;
-  count: number;
-  logs: ToolCallAuditLog[];
+export interface McpToolCard {
+  name: string;
+  domain: string;
+  description: string;
+  inputSchema: string;
 }
