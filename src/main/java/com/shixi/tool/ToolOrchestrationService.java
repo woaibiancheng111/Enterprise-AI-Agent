@@ -2,7 +2,6 @@ package com.shixi.tool;
 
 import org.springframework.stereotype.Service;
 
-import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -121,13 +120,11 @@ public class ToolOrchestrationService {
     }
 
     private ToolExecutionResult applyLeave(String message, String employeeId) {
-        Optional<String> startDate;
-        try {
-            startDate = argumentParser.extractStartDate(message);
-        } catch (DateTimeException e) {
-            return ToolExecutionResult.unfulfilled("applyLeave", "请假日期或天数无效，请核对后再提交。");
-        }
+        Optional<String> startDate = argumentParser.extractStartDate(message);
         if (startDate.isEmpty()) {
+            if (ToolArgumentParser.hasAbsoluteDate(message)) {
+                return ToolExecutionResult.unfulfilled("applyLeave", "请假日期或天数无效，请核对后再提交。");
+            }
             return ToolExecutionResult.unfulfilled("applyLeave",
                     "已识别到请假申请，还差开始日期。直接补一句 `明天`、`后天` 或 `2026-05-12` 即可。");
         }

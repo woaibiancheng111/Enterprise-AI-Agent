@@ -2,6 +2,7 @@ package com.shixi.tool;
 
 import org.springframework.stereotype.Component;
 
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -55,31 +56,37 @@ public class ToolArgumentParser {
         if (message == null) {
             return Optional.empty();
         }
-        Matcher isoMatcher = ISO_DATE.matcher(message);
-        if (isoMatcher.find()) {
-            return Optional.of(LocalDate.parse(isoMatcher.group(), DATE_FORMATTER).toString());
-        }
-        Matcher chineseMatcher = CHINESE_DATE.matcher(message);
-        if (chineseMatcher.find()) {
-            LocalDate date = LocalDate.of(
-                    Integer.parseInt(chineseMatcher.group(1)),
-                    Integer.parseInt(chineseMatcher.group(2)),
-                    Integer.parseInt(chineseMatcher.group(3))
-            );
-            return Optional.of(date.format(DATE_FORMATTER));
+        try {
+            Matcher iso = ISO_DATE.matcher(message);
+            if (iso.find()) {
+                return Optional.of(LocalDate.parse(iso.group(), DATE_FORMATTER).toString());
+            }
+            Matcher chinese = CHINESE_DATE.matcher(message);
+            if (chinese.find()) {
+                return Optional.of(LocalDate.of(
+                        Integer.parseInt(chinese.group(1)),
+                        Integer.parseInt(chinese.group(2)),
+                        Integer.parseInt(chinese.group(3))).toString());
+            }
+        } catch (DateTimeException invalidDate) {
+            return Optional.empty();
         }
         return Optional.empty();
     }
 
+    /** 只判断是否写了具体日期，便于区分日期无效和缺少日期。 */
+    static boolean hasAbsoluteDate(String message) {
+        return message != null && (ISO_DATE.matcher(message).find() || CHINESE_DATE.matcher(message).find());
+    }
+
     /** 抽取开始日期：绝对日期优先，其次把"今天/明天/后天"按系统当前日期换算成绝对日期。 */
     public Optional<String> extractStartDate(String message) {
-        Optional<String> absolute = extractDate(message);
-        if (absolute.isPresent()) {
-            return absolute;
+        if (message == null || hasAbsoluteDate(message)) {
+            return extractDate(message);
         }
         // 只有确实出现相对日期词时才去读系统时间，避免为一次注定失败的解析多调一次时间工具
         return RELATIVE_DATES.entrySet().stream()
-                .filter(entry -> message != null && message.contains(entry.getKey()))
+                .filter(entry -> message.contains(entry.getKey()))
                 .max(Map.Entry.comparingByValue())
                 .map(entry -> LocalDate.parse(timeTools.getCurrentDate(), DATE_FORMATTER)
                         .plusDays(entry.getValue())
@@ -186,7 +193,7 @@ public class ToolArgumentParser {
 
     /** 请求里是否用了相对日期，用于在回执里如实说明还调用了 getCurrentDate。 */
     public boolean usesRelativeDate(String message) {
-        return message != null && !ISO_DATE.matcher(message).find() && !CHINESE_DATE.matcher(message).find()
+        return message != null && !hasAbsoluteDate(message)
                 && RELATIVE_DATES.keySet().stream().anyMatch(message::contains);
     }
 

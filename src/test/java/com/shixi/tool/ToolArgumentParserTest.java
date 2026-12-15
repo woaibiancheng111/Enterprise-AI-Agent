@@ -18,6 +18,21 @@ class ToolArgumentParserTest {
     private final ToolArgumentParser parser = new ToolArgumentParser(timeTools);
 
     @Test
+    void invalidCalendarDateDoesNotFallBackToRelativeDate() {
+        assertTrue(parser.extractStartDate("明天 2026-02-29 请假").isEmpty());
+        assertTrue(parser.extractDate("2026年4月31日").isEmpty());
+        assertEquals("2028-02-29", parser.extractDate("2028年2月29日").orElseThrow());
+        verifyNoInteractions(timeTools);
+    }
+
+    @Test
+    void rejectsInvalidQuantities() {
+        assertTrue(parser.extractDays("0天").isEmpty());
+        assertTrue(parser.extractDays("999999999999天").isEmpty());
+        assertTrue(parser.extractAmount("9".repeat(400) + "元").isEmpty());
+    }
+
+    @Test
     void parsesIsoDate() {
         assertEquals("2026-05-12", parser.extractDate("我想从 2026-05-12 开始请假").orElseThrow());
     }
