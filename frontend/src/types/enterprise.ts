@@ -53,6 +53,9 @@ export interface GatewayCitation {
   sourceType: string;
   score: number;
   highlight: string;
+  chunkIndex?: number;
+  content?: string;
+  citation?: string;
 }
 
 export interface GatewayPolicyCard {
@@ -168,7 +171,17 @@ export interface SubmitLeaveRequest {
   autoApprove: boolean;
 }
 
-export interface SubmitLeaveResponse {
+export type ReimbursementType = "TRAVEL" | "MEAL" | "TRANSPORT" | "OFFICE" | "OTHER";
+
+export interface SubmitReimbursementRequest {
+  employeeId: string;
+  type: ReimbursementType;
+  amount: number;
+  description: string;
+  invoiceNumber?: string;
+}
+
+export interface SubmitApplicationResponse {
   success: boolean;
   message: string;
   application: WorkflowApplication | null;
@@ -239,4 +252,49 @@ export interface SubmitTicketResponse {
   message: string;
   ticket: ServiceTicketDraft;
   submittedAt: string;
+}
+
+// ==================== 运营指标与 MCP ====================
+
+export interface OperationsMetricsResponse {
+  from: string;
+  to: string;
+  generatedAt: string;
+  toolCalls: OperationsSummary;
+  tickets: OperationsSummary;
+  approvals: OperationsSummary;
+  topTools: ToolUsage[];
+}
+
+export interface OperationsSummary {
+  total: number;
+  successful: number;
+  failed: number;
+  byStatus: Record<string, number>;
+}
+
+export interface ToolUsage {
+  toolName: string;
+  total: number;
+  successful: number;
+  failed: number;
+  successRate: number;
+}
+
+export interface McpStatus {
+  enabled: boolean;
+  serverName: string;
+  serverType: string;
+  sseEndpoint: string;
+  messageEndpoint: string;
+  toolCount: number;
+  domains: string[];
+  checkedAt: string;
+}
+
+export interface McpToolCard {
+  name: string;
+  domain: string;
+  description: string;
+  inputSchema: string;
 }

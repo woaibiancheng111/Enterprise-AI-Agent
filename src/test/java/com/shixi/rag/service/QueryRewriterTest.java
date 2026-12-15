@@ -28,6 +28,26 @@ class QueryRewriterTest {
     }
 
     @Test
+    void policyQuestionsTakePrecedenceOverBusinessApplications() {
+        assertEquals(QueryRewriter.IntentType.POLICY_QUERY,
+                queryRewriter.recognizeIntent("交通费报销需要哪些材料？"));
+        assertEquals(QueryRewriter.IntentType.POLICY_QUERY,
+                queryRewriter.recognizeIntent("请假制度如何申请？"));
+        assertEquals(QueryRewriter.IntentType.STATUS_QUERY,
+                queryRewriter.recognizeIntent("我还有几天年假"));
+        assertEquals(QueryRewriter.IntentType.FEEDBACK,
+                queryRewriter.recognizeIntent("帮我创建办公用品申领工单"));
+    }
+
+    @Test
+    void viewingOrDecliningAnApplicationIsNotARequestToSubmit() {
+        assertEquals(QueryRewriter.IntentType.STATUS_QUERY, queryRewriter.recognizeIntent("查看我提交的80元交通费报销申请"));
+        assertEquals(QueryRewriter.IntentType.CONSULTATION, queryRewriter.recognizeIntent("别提交明天1天年假的申请"));
+        assertEquals(QueryRewriter.IntentType.POLICY_QUERY, queryRewriter.recognizeIntent("如何取消报销申请？"));
+        assertEquals(QueryRewriter.IntentType.APPLICATION, queryRewriter.recognizeIntent("帮员工 E001 报销80元交通费"));
+    }
+
+    @Test
     void doesNotSemanticallyRewriteAbsenteeismIntoLeave() {
         String rewritten = queryRewriter.rewrite("旷工怎么处理");
 

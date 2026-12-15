@@ -62,7 +62,9 @@ public class ToolOrchestrationService {
             case "applyLeave" -> employeeId.map(id -> applyLeave(message, id));
             case "applyReimbursement" -> employeeId.map(id -> applyReimbursement(message, id));
             case "getApplicationStatus" -> applicationStatus(message)
-                    .map(content -> ToolExecutionResult.text(toolName, content));
+                    .map(content -> ToolExecutionResult.text(toolName, content))
+                    .or(() -> Optional.of(ToolExecutionResult.unfulfilled(toolName,
+                            "请提供请假或报销申请编号，以便查询进度。")));
             case "timeTools" -> Optional.of(ToolExecutionResult.text(toolName, timeAnswer()));
             case "searchKnowledgeBase" -> Optional.of(answerKnowledge(message));
             default -> Optional.empty();
@@ -120,13 +122,16 @@ public class ToolOrchestrationService {
     private ToolExecutionResult applyLeave(String message, String employeeId) {
         Optional<String> startDate = argumentParser.extractStartDate(message);
         if (startDate.isEmpty()) {
+            if (ToolArgumentParser.hasAbsoluteDate(message)) {
+                return ToolExecutionResult.unfulfilled("applyLeave", "请假日期或天数无效，请核对后再提交。");
+            }
             return ToolExecutionResult.unfulfilled("applyLeave",
                     "已识别到请假申请，还差开始日期。直接补一句 `明天`、`后天` 或 `2026-05-12` 即可。");
         }
         Optional<Integer> days = argumentParser.extractDays(message);
         if (days.isEmpty()) {
             return ToolExecutionResult.unfulfilled("applyLeave",
-                    "已识别到请假申请，还差请假天数。直接补一句 `1 天`、`3 天` 这样的天数即可。");
+                    "已识别到请假申请，还差请假天数。请提供一个正整数，例如 1 天或 3 天。");
         }
         Optional<String> leaveType = argumentParser.detectLeaveType(message);
         if (leaveType.isEmpty()) {
@@ -136,21 +141,25 @@ public class ToolOrchestrationService {
 
         String endDate = argumentParser.endDateOf(startDate.get(), days.get());
 
-        // 余额校验放在提交之前：这是业务规则，不能指望模型自己想起来先查余额。
-        EmployeeServiceTools.LeaveBalanceInfo balance = employeeServiceTools.getLeaveBalance(employeeId);
-        if (balance == null) {
-            return ToolExecutionResult.unfulfilled("applyLeave", formatter.toolNotFound(
-                    "getLeaveBalance",
-                    "未找到员工 `" + employeeId + "` 的假期余额，暂不提交请假申请。"));
-        }
-        int availableDays = availableLeaveDays(balance, leaveType.get());
-        if (availableDays < days.get()) {
-            return ToolExecutionResult.unfulfilled("applyLeave",
-                    formatter.insufficientLeaveBalance(employeeId, leaveType.get(), days.get(), availableDays));
+        Integer remainingDays = null;
+        if (!"PERSONAL".equals(leaveType.get())) {
+            EmployeeServiceTools.LeaveBalanceInfo balance = employeeServiceTools.getLeaveBalance(employeeId);
+            if (balance == null) {
+                return ToolExecutionResult.unfulfilled("applyLeave", formatter.toolNotFound(
+                        "getLeaveBalance",
+                        "未找到员工 `" + employeeId + "` 的假期余额，暂不提交请假申请。"));
+            }
+            int availableDays = availableLeaveDays(balance, leaveType.get());
+            if (availableDays < days.get()) {
+                return ToolExecutionResult.unfulfilled("applyLeave",
+                        formatter.insufficientLeaveBalance(employeeId, leaveType.get(), days.get(), availableDays));
+            }
+            remainingDays = availableDays - days.get();
         }
 
+        String reason = argumentParser.extractLeaveReason(message).orElse("由智能工具调用根据用户描述创建");
         EmployeeServiceTools.LeaveApplicationResult result = employeeServiceTools.applyLeave(
-                employeeId, leaveType.get(), startDate.get(), endDate, "由智能工具调用根据用户描述创建");
+                employeeId, leaveType.get(), startDate.get(), endDate, reason);
         if (!result.isSuccess()) {
             return ToolExecutionResult.unfulfilled("applyLeave", formatter.leaveApplicationFailed(
                     employeeId, result.getMessage(), leaveType.get(), startDate.get(), endDate, days.get()));
@@ -162,7 +171,7 @@ public class ToolOrchestrationService {
                 startDate.get(),
                 endDate,
                 days.get(),
-                availableDays - days.get(),
+                remainingDays,
                 argumentParser.usesRelativeDate(message)
         ));
     }
@@ -199,7 +208,7 @@ public class ToolOrchestrationService {
     }
 
     private ToolExecutionResult answerKnowledge(String message) {
-        KnowledgeBaseTools.KnowledgeAnswer answer = knowledgeBaseTools.answerKnowledgeBase(message, 5);
+        KnowledgeBaseTools.KnowledgeAnswer answer = knowledgeBaseTools.answerKnowledgeBase(message, 0);
         List<ToolCitation> citations = answer.documents().stream()
                 .map(document -> new ToolCitation(
                         document.getSourceFile(),
@@ -228,7 +237,7 @@ public class ToolOrchestrationService {
             case "SICK" -> balance.getSickLeave();
             case "MARRIAGE" -> balance.getMarriageLeave();
             case "MATERNITY" -> balance.getMaternityLeave();
-            default -> Integer.MAX_VALUE;
+            default -> throw new IllegalArgumentException("未配置余额的假期类型：" + leaveType);
         };
     }
 

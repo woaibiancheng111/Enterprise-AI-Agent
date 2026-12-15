@@ -4,6 +4,8 @@ import com.shixi.business.entity.EmployeeEntity;
 import com.shixi.business.service.EmployeeBusinessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -154,6 +156,41 @@ class ToolOrchestrationServiceTest {
     }
 
     @Test
+    void personalLeaveNeedsNoBalanceAndReportsNoFictitiousRemainingDays() {
+        when(employeeServiceTools.applyLeave("E001", "PERSONAL", "2026-05-12", "2026-05-12",
+                "由智能工具调用根据用户描述创建"))
+                .thenReturn(new EmployeeServiceTools.LeaveApplicationResult(true, "请假申请已提交", "L0011"));
+
+        var result = service.executeApprovedTool("applyLeave", "我从2026-05-12开始请1天事假", "E001").orElseThrow();
+
+        assertTrue(result.fulfilled());
+        assertTrue(result.content().contains("事假不扣减假期余额"));
+        assertFalse(result.content().contains("剩余"));
+        assertFalse(result.content().contains("getLeaveBalance"));
+        verify(employeeServiceTools, never()).getLeaveBalance("E001");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-02-30", "2026年2月30日"})
+    void invalidCalendarDatesDoNotBecomeLeaveApplications(String invalidDate) {
+        var result = service.executeApprovedTool("applyLeave", "我从" + invalidDate + "开始请1天年假", "E001").orElseThrow();
+
+        assertFalse(result.fulfilled());
+        assertTrue(result.content().contains("日期或天数无效"));
+        verifyNoInteractions(employeeServiceTools);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.5 天", "-2天", "负一天", "1天半", "一天半", "0 天", "1天或2天", "99999999999天"})
+    void invalidDurationNeverSubmitsATrailingDigit(String duration) {
+        var result = service.executeApprovedTool("applyLeave", "我从2026-05-12开始请" + duration + "年假", "E001").orElseThrow();
+
+        assertFalse(result.fulfilled());
+        assertTrue(result.content().contains("天数"));
+        verifyNoInteractions(employeeServiceTools);
+    }
+
+    @Test
     void refusesLeaveWhenBalanceIsNotEnough() {
         when(employeeServiceTools.getLeaveBalance("E001"))
                 .thenReturn(new EmployeeServiceTools.LeaveBalanceInfo("E001", 1, 5, 10, 0));
@@ -199,6 +236,29 @@ class ToolOrchestrationServiceTest {
                 .applyReimbursement(anyString(), anyString(), anyDouble(), anyString(), nullable(String.class));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"-80元", "负 80 元", "- 80元", "0元", "1,23元", "8.123元", "50元和80元"})
+    void invalidOrAmbiguousAmountsNeverCreateAnExpense(String amount) {
+        var result = service.executeApprovedTool("applyReimbursement", "帮员工 E001 报销交通费" + amount, "E001").orElseThrow();
+
+        assertFalse(result.fulfilled());
+        assertTrue(result.content().contains("缺少有效金额"));
+        verifyNoInteractions(employeeServiceTools);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1,234.56 元", "1，234.56元", "1234.56元"})
+    void groupedExpenseAmountsKeepAllDigits(String amount) {
+        when(employeeServiceTools.applyReimbursement("E001", "TRANSPORT", 1234.56, "由智能工具调用根据用户描述创建", null))
+                .thenReturn(new EmployeeServiceTools.ReimbursementResult(true, "报销申请已提交", "R0001"));
+
+        var result = service.executeApprovedTool("applyReimbursement", "帮员工 E001 报销交通费" + amount, "E001").orElseThrow();
+
+        assertTrue(result.fulfilled());
+        assertTrue(result.content().contains("R0001"));
+        assertTrue(result.content().contains("1234.56"));
+    }
+
     @Test
     void rendersApplicationStatusWithEmployeeName() {
         when(employeeServiceTools.getLeaveApplicationStatus("L0001"))
@@ -230,7 +290,7 @@ class ToolOrchestrationServiceTest {
 
     @Test
     void knowledgeQueryCarriesCitationsAndStrategy() {
-        when(knowledgeBaseTools.answerKnowledgeBase("怎么请病假", 5))
+        when(knowledgeBaseTools.answerKnowledgeBase("怎么请病假", 0))
                 .thenReturn(new KnowledgeBaseTools.KnowledgeAnswer(
                         "病假需要提交证明。",
                         "病假 申请 流程",
@@ -252,7 +312,7 @@ class ToolOrchestrationServiceTest {
 
     @Test
     void knowledgeQueryFallsBackWhenModelReturnsNothing() {
-        when(knowledgeBaseTools.answerKnowledgeBase("公司有没有健身房", 5))
+        when(knowledgeBaseTools.answerKnowledgeBase("公司有没有健身房", 0))
                 .thenReturn(new KnowledgeBaseTools.KnowledgeAnswer("  ", "健身房", "hybrid", 10L, List.of()));
 
         ToolOrchestrationService.ToolExecutionResult result = service.executeKnowledgeQuery("公司有没有健身房");

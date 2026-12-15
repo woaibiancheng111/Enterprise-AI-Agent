@@ -80,3 +80,10 @@ INSERT IGNORE INTO employee_users (user_id, username, password_hash, employee_id
 ('U002', 'lisi', SHA2('123456', 256), 'E002', '李四', 'EMPLOYEE', 1, NOW()),
 ('U003', 'hr_admin', SHA2('123456', 256), 'E036', '林静', 'HR', 1, NOW()),
 ('U004', 'admin', SHA2('123456', 256), NULL, '系统管理员', 'ADMIN', 1, NOW());
+
+-- 升级旧版示例库时，让 HR 使用独立档案。只迁移仍保留原始身份的示例记录。
+UPDATE employee_users AS account
+JOIN employees AS employee ON employee.employee_id = 'E036' AND employee.name = '林静'
+SET account.employee_id = employee.employee_id, account.display_name = employee.name
+WHERE account.user_id = 'U003' AND account.username = 'hr_admin' AND account.role = 'HR'
+  AND account.employee_id = 'E002' AND account.display_name = 'HR 管理员';

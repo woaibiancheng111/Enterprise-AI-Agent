@@ -3,9 +3,11 @@ package com.shixi.mcp;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.autoconfigure.mcp.server.McpServerProperties;
 import org.springframework.ai.model.function.FunctionCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -31,22 +33,28 @@ public class McpIntegrationService {
 
     private final ToolCallbackProvider toolCallbackProvider;
     private final ObjectMapper objectMapper;
+    private final McpServerProperties server;
+    private final String contextPath;
 
     public McpIntegrationService(
             @Qualifier("enterpriseMcpTools") ToolCallbackProvider toolCallbackProvider,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            McpServerProperties server,
+            @Value("${server.servlet.context-path:}") String contextPath) {
         this.toolCallbackProvider = toolCallbackProvider;
         this.objectMapper = objectMapper;
+        this.server = server;
+        this.contextPath = contextPath.replaceFirst("/+$", "");
     }
 
     public McpStatus status() {
         List<McpToolCard> tools = tools();
         return new McpStatus(
-                true,
-                "enterprise-mcp-server",
-                "SYNC",
-                "/api/sse",
-                "/api/mcp/message",
+                server.isEnabled(),
+                server.getName(),
+                server.getType().name(),
+                contextPath + "/sse",
+                contextPath + server.getSseMessageEndpoint(),
                 tools.size(),
                 tools.stream().map(McpToolCard::domain).distinct().sorted().toList(),
                 LocalDateTime.now().toString()
@@ -64,6 +72,9 @@ public class McpIntegrationService {
      * 只读工具调用。写入型工具在这里 fail-closed，防止 MCP 通道成为治理旁路。
      */
     public McpCallResponse callTool(String toolName, Map<String, Object> arguments) {
+        if (toolName == null || toolName.isBlank()) {
+            throw new IllegalArgumentException("toolName 不能为空");
+        }
         if (GATEWAY_ONLY_TOOLS.contains(toolName)) {
             throw new IllegalArgumentException("写入型业务工具必须通过 Agent Gateway 完成策略校验和二次确认");
         }
@@ -97,9 +108,6 @@ public class McpIntegrationService {
     }
 
     private Optional<FunctionCallback> findTool(String toolName) {
-        if (toolName == null || toolName.isBlank()) {
-            return Optional.empty();
-        }
         return Arrays.stream(toolCallbackProvider.getToolCallbacks())
                 .filter(tool -> tool.getName().equals(toolName))
                 .findFirst();

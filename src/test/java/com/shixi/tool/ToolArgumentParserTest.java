@@ -18,6 +18,21 @@ class ToolArgumentParserTest {
     private final ToolArgumentParser parser = new ToolArgumentParser(timeTools);
 
     @Test
+    void invalidCalendarDateDoesNotFallBackToRelativeDate() {
+        assertTrue(parser.extractStartDate("明天 2026-02-29 请假").isEmpty());
+        assertTrue(parser.extractDate("2026年4月31日").isEmpty());
+        assertEquals("2028-02-29", parser.extractDate("2028年2月29日").orElseThrow());
+        verifyNoInteractions(timeTools);
+    }
+
+    @Test
+    void rejectsInvalidQuantities() {
+        assertTrue(parser.extractDays("0天").isEmpty());
+        assertTrue(parser.extractDays("999999999999天").isEmpty());
+        assertTrue(parser.extractAmount("9".repeat(400) + "元").isEmpty());
+    }
+
+    @Test
     void parsesIsoDate() {
         assertEquals("2026-05-12", parser.extractDate("我想从 2026-05-12 开始请假").orElseThrow());
     }
@@ -40,6 +55,7 @@ class ToolArgumentParserTest {
     @Test
     void absoluteDateWinsOverRelativeWordAndSkipsTheClock() {
         assertEquals("2026-05-12", parser.extractStartDate("今天先记一下，我 2026-05-12 请假").orElseThrow());
+        assertFalse(parser.usesRelativeDate("今天先记一下，我 2026-05-12 请假"));
         verifyNoInteractions(timeTools);
     }
 
@@ -72,6 +88,10 @@ class ToolArgumentParserTest {
         assertEquals("L0001", parser.extractLeaveApplicationId("查询 l0001 申请状态").orElseThrow());
         assertEquals("R0002", parser.extractReimbursementApplicationId("R0002 到哪一步了").orElseThrow());
         assertTrue(parser.extractLeaveApplicationId("查询 R0002").isEmpty());
+        assertEquals("LABCDEF012345", parser.extractLeaveApplicationId("查labcdef012345的进度").orElseThrow());
+        assertEquals("R123456789ABC", parser.extractReimbursementApplicationId("报销单r123456789abc进度").orElseThrow());
+        assertFalse(ToolArgumentParser.hasApplicationId("查询 L12345 或 R123456789ABC9"));
+        assertFalse(ToolArgumentParser.hasApplicationId("查询 XR0002"));
     }
 
     @Test

@@ -64,6 +64,7 @@ frontend/vite.config.js
 frontend/vite.config.d.ts
 
 ### Private interview material (keep technical docs tracked) ###
+/*面试集训手册.md
 docs/interview-guide.md
 docs/project-story-study-guide.md
 docs/*.doc

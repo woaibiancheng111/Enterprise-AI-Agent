@@ -4,6 +4,7 @@ import com.shixi.business.model.ServiceTicketDraft;
 import com.shixi.business.service.ServiceTicketDraftService;
 import com.shixi.business.service.ServiceTicketService;
 import com.shixi.business.service.ToolAuditService;
+import com.shixi.security.AccessPermission;
 import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
 import com.shixi.security.ForbiddenException;
@@ -41,15 +42,15 @@ public class ServiceTicketController {
     @PostMapping("/draft")
     @Operation(summary = "起草工单", description = "把自然语言诉求整理成结构化草稿，不产生任何业务写入")
     public ServiceTicketDraft draft(@Valid @RequestBody DraftRequest request) {
+        requireSelfService();
         return draftService.draft(request.message());
     }
 
     @PostMapping
     @Operation(summary = "提交工单", description = "校验字段齐全与数据权限后落库，并记录审计")
     public ServiceTicketService.SubmitTicketResult submit(@RequestBody ServiceTicketDraft ticket) {
-        CurrentUser user = CurrentUserContext.require();
-        if (ticket.employeeId() != null && !ticket.employeeId().isBlank()
-                && !user.canAccessEmployee(ticket.employeeId())) {
+        CurrentUser user = requireSelfService();
+        if (ticket.employeeId() == null || ticket.employeeId().isBlank() || !user.canAccessEmployee(ticket.employeeId())) {
             throw new ForbiddenException("当前账号无权提交该员工的工单");
         }
         ServiceTicketService.SubmitTicketResult result = ticketService.submit(ticket, user);
@@ -62,6 +63,14 @@ public class ServiceTicketController {
                 result.success()
         );
         return result;
+    }
+
+    private CurrentUser requireSelfService() {
+        CurrentUser user = CurrentUserContext.require();
+        if (!user.hasPermission(AccessPermission.EMPLOYEE_SELF_SERVICE)) {
+            throw new ForbiddenException("当前账号无权办理员工工单");
+        }
+        return user;
     }
 
     public record DraftRequest(

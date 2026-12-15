@@ -1,260 +1,150 @@
-# Enterprise AI Agent Gateway
+# Enterprise AI Agent
 
-面向企业员工的知识问答与业务办理助手。项目用 HR/行政场景作为示例业务域：普通自然语言默认进入 RAG，只有明确的数据查询或业务操作才进入工具治理，同时解决知识回答缺少依据以及 Agent 接入真实业务系统后的**越权访问、误写入、不可追责**问题。
+面向员工、HR 和管理员的企业 AI 服务台。员工可以查询制度、查看假期余额、办理请假与报销、提交服务工单。HR 可以代办和审批申请，管理员负责账号、知识库和系统集成。
 
-默认控制台统一处理知识问题和业务工具请求；审批、员工管理、服务工单等业务功能收敛在业务后台 `/workspace`。
+AI 助手通过 Agent Gateway 处理自然语言请求。制度问题走只读检索，业务操作由网关校验权限。通过助手发起的请假和报销需要用户确认，网关再复核权限并执行获准的工具。
 
-## 核心链路
+## 快速开始
+
+### Docker Compose
+
+安装 Docker Desktop 或 Docker Engine 与 Docker Compose v2，准备好 DashScope API Key。在仓库根目录运行以下 PowerShell 命令。
+
+```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+```
+
+填写 `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`、`JWT_SECRET` 和 `DASHSCOPE_API_KEY`。后端启动时会初始化数据库、加载示例数据并为制度文档建立向量索引。
+
+```powershell
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+```
+
+打开 <http://localhost/> 登录。Nginx 将 `/api` 转发到后端。可通过 <http://localhost/api/enterprise/health> 检查服务状态，接口文档位于 <http://localhost:8123/api/swagger-ui.html>。
+
+停止服务使用 `docker compose down`。MySQL 数据、Qdrant 索引和上传的 Markdown 文件分别保存在三个数据卷中。
+
+### 本地开发
+
+准备 JDK 21、Node.js 22 和 npm。先用 `docker compose up -d --wait mysql qdrant` 启动数据服务。直接运行后端时，在终端或 IDE 中设置以下环境变量。
+
+| 后端环境变量 | 本地配置 |
+|---|---|
+| `DB_USERNAME`、`DB_PASSWORD` | 对应 `.env` 的 `MYSQL_USER` 和 `MYSQL_PASSWORD`，默认用户为 `enterprise` |
+| `DB_URL` | 默认使用本机 `3306` 端口的 `enterprise_ai_agent` 库，自定义端口时请同步修改 JDBC 地址 |
+| `QDRANT_HOST`、`QDRANT_PORT` | 默认 `localhost` 和 `6334`，端口对应 `QDRANT_GRPC_PORT` |
+| `SPRING_AI_DASHSCOPE_API_KEY`、`JWT_SECRET` | 对应 `.env` 的 `DASHSCOPE_API_KEY` 和 `JWT_SECRET` |
+
+在仓库根目录执行 `./mvnw.cmd spring-boot:run`。Linux 和 macOS 使用 `./mvnw spring-boot:run`。在第二个终端启动前端。
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+访问 <http://localhost:5173/>。Vite 将 `/api` 代理到 `http://localhost:8123`。完整配置见 [application.yml](src/main/resources/application.yml) 和 [docker-compose.yml](docker-compose.yml)。
+
+## 工作台与示例账号
+
+本地初始化账号来自 [data.sql](src/main/resources/data.sql)，演示密码均为 `123456`。所有登录用户均可访问 AI 助手 `/` 和制度查询 `/policy`。
+
+| 账号 | 角色 | 业务范围与入口 |
+|---|---|---|
+| `zhangsan`、`lisi` | `EMPLOYEE` | 分别绑定张三 `E001` 和李四 `E002`，在 `/people` 查询本人档案、余额和申请，在 `/tickets` 提交服务工单 |
+| `hr_admin` | `HR` | 绑定林静 `E036`，可使用个人服务和工单、查询员工目录、代办业务，在 `/approvals` 审批，在 `/operations` 查看运营指标和 HR 业务域审计 |
+| `admin` | `ADMIN` | 在 `/users` 管理账号和角色，在 `/knowledge` 管理知识库，在 `/integrations` 查看 MCP 集成，在 `/operations` 查看脱敏的全局审计 |
+
+## 助手如何处理请求
 
 ```mermaid
 flowchart LR
-    U["员工 / HR / Admin"] -->|"JWT + 自然语言请求"| G["请求路由"]
-    G -->|"默认只读路径"| R["混合 RAG: BM25 + Vector + RRF + Rerank"]
-    G -->|"注册业务能力"| P["ToolPolicyService"]
-    P -->|"ALLOW"| E["ToolOrchestrationService"]
-    P -->|"DENY"| A["结构化审计"]
-    P -->|"NEED_CONFIRMATION"| C["一次性确认令牌"]
-    C -->|"重新鉴权 + 原子消费"| E
-    E -->|"业务操作"| T["EmployeeServiceTools"]
-    R --> K["带引用的知识回答"]
-    T --> B["MySQL 业务数据"]
+    U[用户] -->|JWT + 自然语言请求| G[Agent Gateway]
+    G -->|制度咨询| R[混合检索与重排]
+    R --> K[知识回答与引用来源]
+    G -->|业务请求| P[ToolPolicyService]
+    P -->|ALLOW| E[ToolOrchestrationService]
+    P -->|DENY| A[审计记录]
+    P -->|NEED_CONFIRMATION| C[一次性确认令牌]
+    C -->|确认并复核通过| E
+    E --> T[EmployeeServiceTools]
+    T --> B[(MySQL)]
     E --> A
     C --> A
 ```
 
-一次请求会经历：
+使用 `zhangsan` 登录，在 AI 助手中尝试以下请求。
 
-1. 从 JWT 解析调用者，并从 MySQL 重新加载账号启用状态、角色和权限。
-2. 普通自然语言默认进入只读 RAG，不要求员工使用固定关键词。
-3. 只有明确的数据查询或业务操作才确定目标工具、目标员工和风险等级。
-4. 写操作返回 `NEED_CONFIRMATION`，确认前再次鉴权，令牌按用户和会话绑定并且只能消费一次。
-5. 执行器只运行策略批准的具体工具，不重新猜测工具意图。
-6. 使用同一个 `traceId` 记录策略决策和工具执行；HR 查看 HR 业务域审计，Admin 查看全局审计。
+| 输入 | 预期结果 |
+|---|---|
+| `请按公司制度说明请假审批流程` | 检索制度文档，命中时返回回答和引用来源 |
+| `查一下我的假期余额` | `ALLOW`，查询张三的可用余额 |
+| `帮我查询李四的假期余额` | `DENY`，执行状态为 `NOT_EXECUTED` |
+| `我想申请交通费报销 80 元` | `NEED_CONFIRMATION`，可在卡片中确认或取消 |
+| `我明天请 1 天年假` | 确认后检查日期、天数、假种和余额，符合条件时创建待审批申请 |
 
-## 核心设计
+`decision` 表示策略结论，`executionStatus` 表示执行进度。收到 `PENDING_CONFIRMATION` 时，客户端用同一个 `chatId` 和返回的 `confirmationToken` 确认或取消。令牌绑定用户和会话，10 分钟内可用一次，保存在当前后端实例内存中。确认时会复核权限、工具名和目标员工。取消后状态为 `CANCELLED`，执行结束后状态为 `SUCCEEDED` 或 `FAILED`。可通过 `traceId` 关联策略决策、确认和工具调用记录。
 
-| 设计点 | 项目实现 | 工程意义 |
-|---|---|---|
-| RAG 默认路由 | 未匹配业务操作的自然语言直接进入只读知识检索 | 员工无需学习关键词或工具名 |
-| 未注册操作拒绝 | 执行、修改、审批等未注册操作请求直接 `DENY` | fail-closed 只约束业务执行，不拦截普通问答 |
-| 可信知识检索 | 查询改写、BM25 + Qdrant、RRF 融合、重排序和引用溯源 | 回答可以核验来源，不把模型记忆当作企业事实 |
-| 双层权限 | 网关策略校验 + `EmployeeServiceTools` 业务入口强校验；工具层拦截由网关捕获并记 `TOOL_LAYER_DENY` 审计 | 即使绕过 Agent 编排也不能越权，且第二层拦截同样可追责 |
-| 职责分离 | Employee、HR、Admin 映射到显式权限集合，接口按权限鉴权 | Admin 不继承员工敏感数据和审批权限，避免超级角色越权 |
-| 权限即时生效 | 每个认证请求从数据库重新加载账号状态和角色 | 禁用账号或调整角色后，已有 JWT 不能继续沿用旧权限 |
-| 风险分级 | 查询为低风险，业务写入为高风险 | 把模型决策与企业控制面解耦 |
-| 二次确认 | 10 分钟一次性令牌，绑定用户与会话，确认前重新鉴权 | 防止误操作、重放和权限变化后的继续执行 |
-| 可观测性 | `traceId` 通过 `TraceContext` 贯通网关与工具层：`POLICY_DECISION`、`TOOL_EXECUTION`、工具自审计 `TOOL_INVOCATION` 与拦截事件 `TOOL_LAYER_DENY` 同链可查 | 能按一个 `traceId` 还原“谁在何时对什么工具做了什么”的完整链路 |
-| 真实业务闭环 | 请假、报销、员工数据和审批写入 MySQL | 业务操作真实持久化并可追踪 |
-| 标准化扩展 | MCP Server 只暴露知识和时间等安全工具，写工具统一进入网关 | 协议扩展不会绕过治理边界 |
+## 申请、工单与知识库
 
-## 决策语义
-
-策略结论和执行结果被刻意拆开，避免把“允许但没有执行”误报为成功。
-
-| 字段 | 可选值 | 含义 |
-|---|---|---|
-| `decision` | `ALLOW` / `DENY` / `NEED_CONFIRMATION` | 策略层结论 |
-| `executionStatus` | `NOT_EXECUTED` / `PENDING_CONFIRMATION` / `CANCELLED` / `SUCCEEDED` / `FAILED` | 业务工具实际状态 |
-| `traceId` | UUID | 一次治理链路标识；确认前后保持一致 |
-| `success` | `true` / `false` | 本次请求是否得到预期执行结果 |
-| `citations` | 引用数组 | RAG 命中的来源、片段和相对相关度（按本次候选集内最高分归一化） |
-| `rewrittenQuery` | 字符串 | RAG 查询改写结果 |
-| `searchStrategy` | 字符串 | 实际检索与重排序策略 |
-
-示例响应：
-
-```json
-{
-  "success": true,
-  "traceId": "6e2db74f-ea38-40b1-8e44-d90078b68d2f",
-  "decision": "NEED_CONFIRMATION",
-  "riskLevel": "HIGH",
-  "executionStatus": "PENDING_CONFIRMATION",
-  "toolName": "applyReimbursement",
-  "targetEmployeeId": "E001",
-  "targetEmployeeName": "张三",
-  "reason": "写入型业务工具需要用户二次确认后才会执行",
-  "confirmationRequired": true,
-  "confirmationToken": "one-time-token",
-  "expiresAt": "2026-07-18T18:10:00",
-  "content": "检测到高风险写入工具，已暂停执行。请确认后再提交。"
-}
-```
-
-## 功能验证示例
-
-打开 `http://localhost:5173/`（业务后台在 `/workspace`），使用 `zhangsan / 123456`：
-
-| 输入 | 预期结果 | 观察点 |
-|---|---|---|
-| `查一下我的假期余额` | `ALLOW + SUCCEEDED` | 显示 `张三（E001）`，姓名为主、编号为辅 |
-| `帮我查询李四的假期余额` | `DENY + NOT_EXECUTED` | 姓名解析为 `李四（E002）`，业务工具没有被调用 |
-| `我想申请交通费报销 80 元` | `NEED_CONFIRMATION` | 点击确认后使用同一 `traceId` 执行 |
-| `我要请假`（不带日期天数） | `ALLOW + FAILED` | 参数不全返回追问，状态如实记为未执行成功，不虚报 `SUCCEEDED` |
-| `我明天请 1 天假`（不说类型） | `ALLOW + FAILED` | 追问假期类型，不默认按年假扣减余额 |
-| 对待确认的报销请求点击取消 | `NEED_CONFIRMATION + CANCELLED` | 保留原策略结论，令牌失效，写工具不执行，并记录取消审计事件 |
-| `帮我执行一个未注册的神秘操作` | `DENY + NOT_EXECUTED` | 未注册业务操作拒绝执行 |
-| `怎么请病假` | `ALLOW + SUCCEEDED` | 无需固定句式，直接返回知识回答和引用来源 |
-| `新人第一天要准备啥` | `ALLOW + SUCCEEDED` | 未命中业务工具时默认进入 RAG |
-| `请按公司制度说明年假申请流程` | `ALLOW + SUCCEEDED` | 返回混合检索策略、查询改写和引用来源 |
-
-随后使用 `hr_admin / 123456` 登录，在“审计事件”页签查看 HR 业务域的策略决策和确认执行记录。使用 `admin / 123456` 可管理账号、角色、知识库并查看全局审计，但不能访问员工档案或处理审批。
-
-## 快速开始
-
-### 环境
-
-- JDK 21+
-- Node.js 18+
-- Docker Desktop（推荐，用于 MySQL 与 Qdrant）
-- DashScope API Key（生成 RAG 回答时需要）
-
-### Docker Compose
-
-```bash
-cp .env.example .env
-# 编辑 .env，至少替换数据库密码、JWT_SECRET；使用 AI 能力时填写 DASHSCOPE_API_KEY
-docker compose up --build
-```
-
-访问地址：
-
-- 治理控制台：`http://localhost:${FRONTEND_PORT:-80}/`
-- 业务后台：`http://localhost:${FRONTEND_PORT:-80}/workspace`
-- API 文档：`http://localhost:${BACKEND_PORT:-8123}/api/swagger-ui.html`
-- 健康检查：`http://localhost:${BACKEND_PORT:-8123}/api/enterprise/health`
-
-### 本地开发
-
-先启动 MySQL 与 Qdrant：
-
-```bash
-docker compose up -d mysql qdrant
-```
-
-后端：
-
-```bash
-./mvnw spring-boot:run
-```
-
-前端：
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-本地前端地址为 `http://localhost:5173/`，Vite 会把 `/api` 代理到 `http://localhost:8123`。
-
-## 本地测试账号
-
-初始化账号密码均为 `123456`：
-
-| 账号 | 角色 | 数据权限 |
-|---|---|---|
-| `zhangsan` | `EMPLOYEE` | 只能访问 `E001`（张三） |
-| `lisi` | `EMPLOYEE` | 只能访问 `E002`（李四） |
-| `hr_admin` | `HR` | 本人档案为 `E036`（林静）；另有员工目录、跨员工数据、业务审批、HR 业务域审计 |
-| `admin` | `ADMIN` | 账号与角色、知识库、全局审计；无员工敏感数据和审批权限 |
-
-测试账号由 `src/main/resources/data.sql` 初始化，仅用于本地开发与验证。
+- 在个人服务页直接提交表单，或在助手中确认申请，两种入口共用员工业务服务。请假按包含首尾日期的自然日计算。事假免扣余额，其他假种在提交时预占余额，驳回后退还。审批仅处理 `PENDING` 状态的申请。
+- 服务工单先生成草稿，用户补齐 `missingFields`，核对 `READY_TO_SUBMIT` 草稿后点击提交。`ticketId` 是幂等键，重复提交同一编号只保留一张工单。
+- 制度问答使用查询改写、Qdrant 向量检索、BM25 关键词检索、RRF 融合和可选重排。内置制度位于 [documents](src/main/resources/documents/)，上传目录默认为 `data/documents/`。管理员可上传、删除 Markdown 文档或重建索引。
+- MCP 注册时间和知识库查询工具。网关策略与业务工具分别校验访问范围，工具决策和执行记录写入 MySQL。
 
 ## 关键 API
 
-除登录与健康检查外，接口都需要：
+登录后在受保护的请求中携带 `Authorization: Bearer <token>`。下表路径包含 `/api` 上下文。
 
-```http
-Authorization: Bearer <token>
-```
-
-| 方法 | 路径 | 说明 |
+| 方法 | 路径 | 用途 |
 |---|---|---|
-| `POST` | `/api/auth/login` | 登录并签发 JWT |
-| `GET` | `/api/gateway/policies` | 查询当前工具治理策略 |
-| `POST` | `/api/gateway/tool-chat` | 执行策略判断，并调用 RAG 或批准的业务工具 |
-| `POST` | `/api/gateway/tool-chat/confirm` | 消费一次性令牌并执行写工具 |
-| `POST` | `/api/gateway/tool-chat/cancel` | 取消待确认操作并使一次性令牌失效 |
-| `GET` | `/api/audit/tool-calls?domain=agent-gateway` | HR 查询限域审计，Admin 查询全局审计 |
-| `GET` | `/api/rag/search` | 只读混合检索，返回命中片段与检索策略 |
-| `POST` | `/api/tickets/draft` | 自然语言诉求转结构化工单草稿 |
-| `POST` | `/api/tickets` | 提交工单草稿并落库 |
-| `GET` | `/api/employees` | HR 查询员工目录 |
-| `GET` | `/api/workflow/applications` | HR 查询待审批业务 |
-| `GET` | `/api/admin/users` | Admin 查询系统账号 |
-| `PATCH` | `/api/admin/users/{userId}/access` | Admin 调整角色或启用状态 |
-| `GET/POST/DELETE` | `/api/knowledge/**` | Admin 管理企业知识库 |
-| `GET` | `/api/mcp/tools` | 查询底层 MCP 工具目录 |
+| `POST` | `/api/auth/login` | 使用账号密码登录并获取 JWT |
+| `GET` | `/api/auth/me` | 读取当前用户和权限 |
+| `GET` | `/api/gateway/policies` | 查询工具策略 |
+| `POST` | `/api/gateway/tool-chat` | 发送 `message` 和 `chatId`，返回知识回答或工具决策 |
+| `POST` | `/api/gateway/tool-chat/confirm`、`/api/gateway/tool-chat/cancel` | 确认或取消待处理请求 |
+| `GET` | `/api/rag/search` | 按 `query` 检索文档，返回命中片段和检索策略 |
+| `POST` | `/api/rag/chat/stream` | 流式制度问答，按 SSE 返回来源和回答片段 |
+| `GET` | `/api/employees/me/overview`、`/api/employees/{employeeId}/overview` | 查询员工档案、余额和申请 |
+| `GET` | `/api/employees` | HR 按关键词和部门查询员工目录 |
+| `POST` | `/api/workflow/leave`、`/api/workflow/reimbursement` | 提交请假或报销表单 |
+| `GET` | `/api/workflow/applications` | HR 按类型和状态筛选申请 |
+| `POST` | `/api/workflow/{type}/{applicationId}/review` | HR 审批，`type` 为 `leave` 或 `reimbursement` |
+| `POST` | `/api/tickets/draft`、`/api/tickets` | 生成服务工单草稿、提交工单 |
+| `GET` | `/api/enterprise/metrics?days=7` | HR 查询运营指标 |
+| `GET` | `/api/audit/tool-calls` | 按角色和业务域查询审计记录 |
+| `GET`、`PATCH` | `/api/admin/users`、`/api/admin/users/{userId}/access` | 查询账号、更新角色或启用状态 |
+| `GET`、`POST`、`DELETE` | `/api/knowledge/**` | 管理文档和知识索引 |
+| `GET` | `/api/mcp/status`、`/api/mcp/tools` | 查询 MCP 状态与工具目录 |
 
-高风险确认请求：
+## 技术栈与源码
 
-```json
-{
-  "confirmationToken": "token-from-previous-response",
-  "chatId": "zhangsan"
-}
-```
+后端使用 Java 21、Spring Boot 3.5、Spring AI Alibaba、Spring AI MCP、MyBatis-Plus、MySQL 和 Qdrant。前端使用 Vue 3、TypeScript、Vite、Vue Router 和 Axios。
 
-## 项目结构
+| 目录 | 内容 |
+|---|---|
+| [frontend/src](frontend/src/) | 工作台页面、路由、业务组件、API 和流式事件解析 |
+| [gateway](src/main/java/com/shixi/gateway/) | 意图分类、目标员工解析、工具策略和确认流程 |
+| [tool](src/main/java/com/shixi/tool/) | 业务参数解析、工具编排和执行 |
+| [business](src/main/java/com/shixi/business/) | 员工、审批、工单和审计持久化 |
+| [rag](src/main/java/com/shixi/rag/) | 文档索引、混合检索、重排和回答生成 |
+| [mcp](src/main/java/com/shixi/mcp/) | MCP 服务与工具注册 |
+| [observability](src/main/java/com/shixi/observability/) | 运营指标接口与统计 |
 
-```text
-frontend/src/
-├── views/AgentGatewayConsole.vue       # 默认治理控制台（/）
-├── views/BusinessWorkspace.vue         # 业务后台（/workspace）：审批 / 员工 / 自助 / 工单
-├── components/KnowledgeAnswerCard.vue  # 面向员工的知识回答与来源
-├── components/GatewayDecisionCard.vue  # 决策与执行状态
-├── components/GovernancePanel.vue      # 策略、审计、账号与知识库管理
-├── components/EmployeeOverviewCard.vue # 员工档案 + 假期余额 + 申请概览
-├── components/EmployeeDirectoryPicker.vue # 员工目录左侧筛选面板（搜索 / 部门 / 员工下拉）
-└── services/                           # http.ts 共用实例 + 按域封装的接口
+详细数据流和模块说明见 [架构文档](docs/architecture.md)。
 
-src/main/java/com/shixi/
-├── gateway/                            # 谁能调用什么：策略、风险、确认令牌、审计编排
-│   ├── AgentGatewayService.java        # 治理主流程与 traceId
-│   ├── ToolIntentClassifier.java       # 默认 RAG 与受控业务路由
-│   ├── ToolPolicyService.java          # 权限、风险、未注册操作拒绝
-│   └── ToolConfirmationService.java    # 一次性确认令牌
-├── tool/                               # 能调用什么：工具实现 + 参数解析 + 执行编排
-│   ├── ToolOrchestrationService.java   # 只执行策略批准的工具
-│   ├── ToolArgumentParser.java         # 确定性参数抽取
-│   └── EmployeeServiceTools.java       # 工具入口二次强校验
-├── mcp/                                # 标准化暴露：MCP Server 工具注册 + Bridge
-├── controller/                         # HTTP 边界
-├── business/                           # MyBatis Plus 业务与审计持久化
-├── rag/                                # 查询改写 + BM25 + 向量检索 + RRF + 重排 + 生成
-└── security/                           # JWT、显式权限、当前用户/Trace 上下文、异常处理
-```
+## 开发验证
 
-## 技术栈
-
-- Java 21、Spring Boot 3.5、Spring AI Alibaba、Spring AI MCP
-- MySQL、MyBatis Plus、Qdrant
-- Vue 3、TypeScript、Vite、Axios、DOMPurify
-- JWT、Maven、Docker Compose
-
-## 验证
-
-```bash
-# 后端单元与接口测试
-./mvnw test
-
-# 前端类型检查与生产构建
-cd frontend
+```powershell
+./mvnw.cmd test
+Push-Location frontend
+npm ci
 npm run build
-
-# 前端生产依赖审计
-npm audit --omit=dev
+Pop-Location
 ```
-
-当前后端测试套件包含 112 个用例，覆盖自然语言默认 RAG、未注册操作拒绝、本人放行、跨员工拒绝、RAG 证据响应、批准工具强绑定、参数不全不虚报成功、假期类型缺失追问、工具层拦截产生 `TOOL_LAYER_DENY` 审计、traceId 贯通工具层审计、重排对标点开头查询的终止保护、写操作确认与取消、错误用户/会话不销毁令牌、令牌过期、一次性消费、确认前重新鉴权和 HTTP 参数校验。
-
-## 设计边界
-
-- 普通知识问题不依赖工具关键词，默认进入语义检索；确定性适配器只识别需要权限治理的业务能力。生产环境可在其前面增加结构化语义路由，但策略判断必须留在后端。
-- 确认令牌当前存于单实例内存；多实例部署应迁移到 Redis，并使用原子消费与 TTL。
-- 项目用幂等 SQL 和启动迁移兼容本地开发数据库；正式团队应改用 Flyway 或 Liquibase 管理版本。
-- MCP、审批和业务后台继续保留，但写工具不允许绕过网关确认链路。
 
 ## License
 

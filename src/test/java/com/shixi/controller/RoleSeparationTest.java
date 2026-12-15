@@ -3,6 +3,8 @@ package com.shixi.controller;
 import com.shixi.business.service.AdminUserService;
 import com.shixi.business.entity.ToolCallLogEntity;
 import com.shixi.business.service.EmployeeBusinessService;
+import com.shixi.business.service.ServiceTicketDraftService;
+import com.shixi.business.service.ServiceTicketService;
 import com.shixi.business.service.ToolAuditService;
 import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
@@ -39,7 +41,22 @@ class RoleSeparationTest {
         );
 
         assertThrows(ForbiddenException.class, () -> employeeController.employees(null, null));
+        assertThrows(ForbiddenException.class, employeeController::myOverview);
         assertThrows(ForbiddenException.class, () -> workflowController.applications("all", "all"));
+    }
+
+    @Test
+    void adminWithAnEmployeeIdCannotUseEmployeeServices() {
+        CurrentUserContext.set(new CurrentUser("U001", "zhangsan", "E001", "张三", "ADMIN"));
+        EmployeeBusinessService business = mock(EmployeeBusinessService.class);
+        ToolAuditService audit = mock(ToolAuditService.class);
+        WorkflowController workflow = new WorkflowController(business, audit);
+        ServiceTicketController tickets = new ServiceTicketController(
+                mock(ServiceTicketDraftService.class), mock(ServiceTicketService.class), audit);
+        assertThrows(ForbiddenException.class, new EmployeeController(business)::myOverview);
+        assertThrows(ForbiddenException.class, () -> workflow.submitReimbursement(
+                new WorkflowController.SubmitReimbursementRequest(null, "MEAL", java.math.BigDecimal.TEN, "工作餐", null)));
+        assertThrows(ForbiddenException.class, () -> tickets.draft(new ServiceTicketController.DraftRequest("领用鼠标")));
     }
 
     @Test

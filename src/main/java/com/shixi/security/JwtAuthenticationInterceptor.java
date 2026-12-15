@@ -4,10 +4,10 @@ import com.shixi.business.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
-import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 @Component
-public class JwtAuthenticationInterceptor implements HandlerInterceptor {
+public class JwtAuthenticationInterceptor implements AsyncHandlerInterceptor {
 
     private final JwtTokenService jwtTokenService;
     private final AuthService authService;
@@ -26,6 +26,11 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
         String token = extractToken(request);
         CurrentUserContext.set(authService.requireActiveSession(jwtTokenService.parse(token)));
         return true;
+    }
+
+    @Override
+    public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        CurrentUserContext.clear();
     }
 
     @Override

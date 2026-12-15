@@ -107,7 +107,7 @@ public class HybridSearchService {
                 .topK(topK)
                 .build();
         List<Document> documents = vectorStore.similaritySearch(searchRequest);
-        return convertToSearchResults(documents, "vector");
+        return convertToSearchResults(documents);
     }
 
     /**
@@ -206,13 +206,11 @@ public class HybridSearchService {
     /**
      * 将 Document 转换为 SearchResult
      */
-    private List<SearchResult> convertToSearchResults(List<Document> documents, String sourceType) {
+    private List<SearchResult> convertToSearchResults(List<Document> documents) {
         List<SearchResult> results = new ArrayList<>();
         for (int i = 0; i < documents.size(); i++) {
             Document doc = documents.get(i);
-            SearchResult result = SearchResult.fromDocument(doc, 1.0 - (i * 0.01), i);
-            result.setSourceType(sourceType);
-            results.add(result);
+            results.add(SearchResult.fromDocument(doc, 1.0 - (i * 0.01), i));
         }
         return results;
     }
@@ -221,7 +219,7 @@ public class HybridSearchService {
      * 获取结果唯一标识
      */
     private String getResultKey(SearchResult result) {
-        return documentSource(result) + ":" + result.getSourceFile() + ":" + result.getChunkIndex();
+        return result.getSourceType() + ":" + result.getSourceFile() + ":" + result.getChunkIndex();
     }
 
     /**
@@ -370,16 +368,6 @@ public class HybridSearchService {
         return separator >= 0 && separator < documentKey.length() - 1
                 ? documentKey.substring(separator + 1)
                 : documentKey;
-    }
-
-    private String documentSource(SearchResult result) {
-        if (result.getSourceDocument() != null && result.getSourceDocument().getMetadata() != null) {
-            Object source = result.getSourceDocument().getMetadata().get(KnowledgeDocumentLoader.METADATA_SOURCE);
-            if (source != null && !source.toString().isBlank()) {
-                return source.toString();
-            }
-        }
-        return result.getSourceType();
     }
 
     record Bm25Stats(int totalDocuments, double avgDocLen, Map<String, Integer> documentFrequency) {

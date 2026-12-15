@@ -4,7 +4,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.regex.Pattern;
 
 /**
  * 查询改写服务
@@ -125,37 +124,93 @@ public class QueryRewriter {
         return subQueries;
     }
 
-    /**
-     * 识别查询意图类型
-     */
+    public static boolean requestsHumanSupport(String query) {
+        if (query == null || query.isBlank()) {
+            return false;
+        }
+        if (containsAny(query, "如何", "怎么", "是否需要", "哪些", "流程", "制度", "规则", "规定")) {
+            return false;
+        }
+        return containsAny(query, "转人工", "转接人工", "找人工", "联系人工", "人工客服", "人工处理", "人工介入",
+                "人工服务", "请人工", "要人工");
+    }
+
+    public static boolean requestsTicket(String query) {
+        if (query == null || query.isBlank()) {
+            return false;
+        }
+        return query.contains("工单") && containsAny(query, "建", "生成", "整理", "提交", "开", "补充", "申请")
+                && !isPolicyQuery(query) && !isStatusQuery(query) && !declinesSubmission(query);
+    }
+
+    public static boolean isStatusQuery(String query) {
+        return query != null && containsAny(query, "查询", "查看", "查一下", "查查", "查一查", "看看", "看一下",
+                "状态", "进度", "情况", "到哪", "审批结果", "历史", "记录", "明细", "已提交", "已申请", "提交过", "申请过");
+    }
+
+    public static boolean declinesSubmission(String query) {
+        return query != null && containsAny(query, "取消", "撤销", "撤回", "作废", "暂缓", "停止", "放弃", "不要", "不想",
+                "不用", "不需要", "无需", "暂不", "不再", "不打算", "不申请", "不提交", "不办理", "不请", "不休", "不报销",
+                "先别", "别帮", "别给", "别替", "别申请", "别提交", "别办理", "别报销", "别请", "请勿", "勿提交", "勿申请");
+    }
+
+    public static boolean isPolicyQuery(String query) {
+        if (query == null || query.isBlank()) {
+            return false;
+        }
+        return containsAny(query, "规定", "政策", "制度", "规则", "标准", "流程", "步骤", "材料", "上限", "条件",
+                "要求", "时限", "截止", "最晚", "怎么", "如何", "什么", "哪些", "多久", "能否", "是否", "请问",
+                "需要提前", "需要提供", "要准备", "可以报销", "能报销", "可以请假", "能请假", "需要审批", "请说明", "请解释",
+                "能不能", "可不可以", "允许", "咨询", "了解", "吗", "有没有", "多少", "几天", "几元", "可否", "有无");
+    }
+
+    public static boolean isLeaveBalanceQuery(String query) {
+        if (query == null || query.isBlank()) {
+            return false;
+        }
+        return containsAny(query, "余额", "剩几天", "还剩", "剩余假期", "假期还",
+                "查假期", "查询假期", "我的假期", "还有几天", "还有多少", "剩余年假") && query.contains("假")
+                && !containsAny(query, "规定", "政策", "制度", "规则", "计算", "流程", "材料", "申请条件", "状态", "进度");
+    }
+
+    public static boolean isExplicitFeedbackRequest(String query) {
+        if (query == null || query.isBlank()) {
+            return false;
+        }
+        if (containsAny(query, "我要投诉", "帮我投诉", "我要举报", "帮我举报", "我要反馈", "帮我反馈",
+                "不满", "没人处理", "无人处理", "没有回复", "无法接受", "不合理", "太差", "离谱", "生气",
+                "愤怒", "失望", "催了", "处理超时")) {
+            return true;
+        }
+        return !isPolicyQuery(query) && (query.startsWith("建议") || containsAny(query, "反馈", "投诉", "举报",
+                "提出建议", "我的建议", "我要建议", "想提建议", "我想建议", "有建议", "建议改进"));
+    }
+
     public IntentType recognizeIntent(String query) {
-        String lowerQuery = query.toLowerCase();
-
-        // 政策咨询类
-        if (containsAny(lowerQuery, "怎么", "如何", "什么", "多少", "几天", "多久", "规定", "政策", "制度")) {
-            return IntentType.POLICY_QUERY;
+        if (query == null || query.isBlank()) {
+            return IntentType.GENERAL;
         }
-
-        // 申请办理类
-        if (containsAny(lowerQuery, "申请", "办理", "办理", "流程", "步骤", "需要", "准备", "材料")) {
-            return IntentType.APPLICATION;
-        }
-
-        // 状态查询类
-        if (containsAny(lowerQuery, "查询", "查看", "我的", "状态", "进度", "情况")) {
-            return IntentType.STATUS_QUERY;
-        }
-
-        // 咨询类
-        if (containsAny(lowerQuery, "请问", "咨询", "问", "了解")) {
-            return IntentType.CONSULTATION;
-        }
-
-        // 投诉建议类
-        if (containsAny(lowerQuery, "投诉", "建议", "反馈", "问题", "不满")) {
+        if (requestsTicket(query) || requestsHumanSupport(query) || isExplicitFeedbackRequest(query)) {
             return IntentType.FEEDBACK;
         }
-
+        if (isLeaveBalanceQuery(query)) {
+            return IntentType.STATUS_QUERY;
+        }
+        if (isPolicyQuery(query)) {
+            return IntentType.POLICY_QUERY;
+        }
+        if (declinesSubmission(query)) {
+            return IntentType.CONSULTATION;
+        }
+        if (isStatusQuery(query)) {
+            return IntentType.STATUS_QUERY;
+        }
+        if (containsAny(query, "申请", "办理", "请假", "报销")) {
+            return IntentType.APPLICATION;
+        }
+        if (containsAny(query, "请问", "想问")) {
+            return IntentType.CONSULTATION;
+        }
         return IntentType.GENERAL;
     }
 
@@ -227,7 +282,7 @@ public class QueryRewriter {
     /**
      * 检查是否包含任意关键词
      */
-    private boolean containsAny(String text, String... keywords) {
+    private static boolean containsAny(String text, String... keywords) {
         for (String keyword : keywords) {
             if (text.contains(keyword)) {
                 return true;
@@ -246,7 +301,7 @@ public class QueryRewriter {
         POLICY_QUERY,
 
         /**
-         * 申请办理（如：我想申请年假，需要什么材料？）
+         * 申请办理（如：我想申请明天的年假）
          */
         APPLICATION,
 

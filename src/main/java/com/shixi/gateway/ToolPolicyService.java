@@ -25,13 +25,18 @@ public class ToolPolicyService {
                 : EmployeeTargetResolver.Resolution.missing("当前工具不需要员工目标");
 
         if ("unknownTool".equals(intent.toolName())) {
+            String reason = switch (intent.routeType()) {
+                case DECLINED_SUBMISSION -> "本次未提交新申请。如需撤销已有申请，请联系审批人。";
+                case SERVICE_TICKET -> "请前往“服务工单”起草诉求，核对信息后再提交。";
+                default -> "检测到未注册的业务操作请求，网关已停止该操作。";
+            };
             return new ToolAccessDecision(
                     ToolAccessDecision.Decision.DENY,
                     intent.riskLevel(),
                     intent.toolName(),
                     target.employeeId(),
                     target.employeeName(),
-                    "检测到未注册的业务操作请求；为避免误执行，网关已停止该操作"
+                    reason
             );
         }
 

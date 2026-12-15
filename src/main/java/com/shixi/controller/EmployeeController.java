@@ -44,6 +44,9 @@ public class EmployeeController {
     @GetMapping("/me/overview")
     public EmployeeOverviewResponse myOverview() {
         CurrentUser user = CurrentUserContext.require();
+        if (!user.hasPermission(AccessPermission.EMPLOYEE_SELF_SERVICE)) {
+            throw new ForbiddenException("当前账号无权访问员工视图");
+        }
         if (user.employeeId() == null || user.employeeId().isBlank()) {
             return new EmployeeOverviewResponse(
                     true,

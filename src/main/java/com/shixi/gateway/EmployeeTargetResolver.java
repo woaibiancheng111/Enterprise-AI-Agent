@@ -18,14 +18,14 @@ import java.util.regex.Pattern;
 public class EmployeeTargetResolver {
 
     private static final Pattern EMPLOYEE_ID_PATTERN =
-            Pattern.compile("\\bE\\d{3}\\b", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("(?<![A-Za-z0-9])E\\d{3}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE);
     private static final String BUSINESS_WORDS =
             "假期余额|年假余额|假期|年假|病假|事假|婚假|产假|余额|基本信息|员工信息|个人资料|员工资料|报销|请假|申请|办理|邮箱|电话";
     private static final Pattern EMPLOYEE_NAME_PATTERN = Pattern.compile(
             "员工\\s*([\\u4e00-\\u9fa5]{2,4}?)(?=(?:的)?(?:" + BUSINESS_WORDS + ")|$)"
     );
     private static final Pattern ACTION_NAME_PATTERN = Pattern.compile(
-            "(?:查询|查看|查|帮|给)\\s*(?:一下)?(?:员工)?\\s*([\\u4e00-\\u9fa5]{2,4}?)(?=(?:的)?(?:" + BUSINESS_WORDS + "))"
+            "(?:查询|查看|查|帮|给|替|为)\\s*(?:一下)?(?:员工)?\\s*([\\u4e00-\\u9fa5]{2,4}?)(?=(?:的)?(?:" + BUSINESS_WORDS + "))"
     );
     private static final Pattern POSSESSIVE_NAME_PATTERN = Pattern.compile(
             "([\\u4e00-\\u9fa5]{2,4})的(?:" + BUSINESS_WORDS + ")"
@@ -154,7 +154,15 @@ public class EmployeeTargetResolver {
                 || message.contains("我想")
                 || message.contains("我要")
                 || message.contains("我申请")
+                || message.contains("我提交")
                 || message.contains("我请")
+                || message.contains("我报销")
+                || message.contains("我还有")
+                || message.contains("我还剩")
+                || message.contains("我剩")
+                || message.contains("我有几天")
+                || message.contains("我年假")
+                || message.contains("我假期")
                 || message.contains("我明天")
                 || message.contains("我今天")
                 || message.contains("我后天")

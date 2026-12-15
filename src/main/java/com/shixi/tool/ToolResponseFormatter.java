@@ -142,11 +142,13 @@ public class ToolResponseFormatter {
             String startDate,
             String endDate,
             int days,
-            int remainingDays,
+            Integer remainingDays,
             boolean usedRelativeDate) {
-        String calledTools = usedRelativeDate
-                ? "`getCurrentDate`、`getLeaveBalance`、`applyLeave`"
-                : "`getLeaveBalance`、`applyLeave`";
+        String calledTools = (usedRelativeDate ? "`getCurrentDate`、" : "")
+                + (remainingDays == null ? "" : "`getLeaveBalance`、") + "`applyLeave`";
+        String balanceNote = remainingDays == null
+                ? "事假不扣减假期余额"
+                : "剩余%s：%d 天".formatted(leaveTypeLabel(leaveType), remainingDays);
         return """
                 已调用工具：%s
 
@@ -155,7 +157,7 @@ public class ToolResponseFormatter {
                 - 员工：%s
                 - 类型：%s
                 - 时间：%s 至 %s，共 %d 天
-                - 剩余%s：%d 天
+                - %s
                 - 状态：待审批
                 """.formatted(
                 calledTools,
@@ -165,8 +167,7 @@ public class ToolResponseFormatter {
                 startDate,
                 endDate,
                 days,
-                leaveTypeLabel(leaveType),
-                remainingDays
+                balanceNote
         );
     }
 

@@ -1,37 +1,40 @@
 package com.shixi.tool;
 
+import com.shixi.rag.KnowledgeDocumentLoader;
 import com.shixi.rag.model.SearchResult;
 import com.shixi.rag.service.EnhancedRagService;
 import lombok.Data;
+import org.springframework.ai.document.Document;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Optional;
 
 @Component
 public class KnowledgeBaseTools {
 
     private final EnhancedRagService enhancedRagService;
+    private final KnowledgeDocumentLoader knowledgeDocumentLoader;
 
-    public KnowledgeBaseTools(EnhancedRagService enhancedRagService) {
+    public KnowledgeBaseTools(
+            EnhancedRagService enhancedRagService,
+            KnowledgeDocumentLoader knowledgeDocumentLoader) {
         this.enhancedRagService = enhancedRagService;
+        this.knowledgeDocumentLoader = knowledgeDocumentLoader;
     }
 
     @Tool(description = "检索企业知识库中的相关文档，根据用户查询返回最相关的文档内容")
     public KnowledgeSearchResult searchKnowledgeBase(
             @ToolParam(description = "用户的查询内容", required = true) String query,
-            @ToolParam(description = "返回的最大文档数量，默认5条", required = false) Integer topK) {
-        
-        int actualTopK = (topK != null && topK > 0) ? topK : 5;
-        
-        EnhancedRagService.RagResult ragResult = enhancedRagService.search(query, actualTopK);
-        
+            @ToolParam(description = "返回的最大文档数量，省略时使用知识库配置", required = false) Integer topK) {
+        EnhancedRagService.RagResult ragResult = enhancedRagService.search(query, topK == null ? 0 : topK);
+
         List<DocumentInfo> documents = ragResult.getResults().stream()
                 .map(this::toDocumentInfo)
-                .collect(Collectors.toList());
-        
+                .toList();
+
         return new KnowledgeSearchResult(
                 query,
                 ragResult.getRewrittenQuery(),
@@ -43,8 +46,7 @@ public class KnowledgeBaseTools {
     }
 
     public KnowledgeAnswer answerKnowledgeBase(String query, Integer topK) {
-        int actualTopK = topK != null && topK > 0 ? topK : 5;
-        EnhancedRagService.RagAnswer answer = enhancedRagService.answer(query, actualTopK);
+        EnhancedRagService.RagAnswer answer = enhancedRagService.answer(query, topK == null ? 0 : topK);
         EnhancedRagService.RagResult retrieval = answer.retrieval();
         List<DocumentInfo> documents = retrieval.getResults().stream()
                 .map(this::toDocumentInfo)
@@ -60,35 +62,36 @@ public class KnowledgeBaseTools {
 
     @Tool(description = "获取知识库中所有可用的文档列表")
     public List<String> listKnowledgeBaseDocuments() {
-        return List.of(
-                "attendance-rules.md - 考勤制度",
-                "employee-benefits.md - 员工福利",
-                "expense-reimbursement.md - 费用报销",
-                "hr-leave-rules.md - 请假制度",
-                "information-security.md - 信息安全",
-                "office-facilities.md - 办公设施",
-                "performance-review.md - 绩效考核",
-                "resignation-procedure.md - 离职流程"
-        );
+        return knowledgeDocumentLoader.loadAll().stream()
+                .map(KnowledgeDocumentLoader.LoadedKnowledgeDocument::filename)
+                .distinct()
+                .sorted()
+                .toList();
     }
 
-    @Tool(description = "根据文档名称获取该文档的完整内容摘要")
+    @Tool(description = "按文档名称查看开头的内容摘要，最多 1200 字")
     public DocumentSummary getDocumentSummary(
             @ToolParam(description = "文档名称，如 attendance-rules.md", required = true) String documentName) {
-        
-        String summary = switch (documentName) {
-            case "attendance-rules.md" -> "考勤制度：包含上下班时间、打卡方式、迟到早退处理、旷工处理、加班申请流程等规定。";
-            case "employee-benefits.md" -> "员工福利：包含五险一金、带薪年假、节日福利、年度体检、团建活动等福利内容。";
-            case "expense-reimbursement.md" -> "费用报销：包含差旅费报销标准、报销流程、报销时限、票据要求等规定。";
-            case "hr-leave-rules.md" -> "请假制度：包含年假、病假、婚假、产假、事假等各类假期的申请流程和规定。";
-            case "information-security.md" -> "信息安全：包含公司信息安全政策、数据保密规定、网络使用规范等。";
-            case "office-facilities.md" -> "办公设施：包含会议室预约流程、办公设备使用、办公用品申领等规定。";
-            case "performance-review.md" -> "绩效考核：包含绩效考核周期、考核指标、评分标准、结果应用等内容。";
-            case "resignation-procedure.md" -> "离职流程：包含辞职申请、工作交接、离职手续办理等规定。";
-            default -> "未找到该文档的摘要信息，请使用 searchKnowledgeBase 工具检索相关内容。";
-        };
-        
-        return new DocumentSummary(documentName, summary);
+        Optional<KnowledgeDocumentLoader.LoadedKnowledgeDocument> document = knowledgeDocumentLoader.loadAll().stream()
+                .filter(loaded -> loaded.filename().equalsIgnoreCase(documentName))
+                .findFirst();
+        if (document.isEmpty()) {
+            return new DocumentSummary(documentName, "未找到该文档，请先查询当前知识库文档列表。");
+        }
+
+        StringBuilder summary = new StringBuilder();
+        for (Document chunk : document.get().documents()) {
+            if (!summary.isEmpty()) {
+                summary.append('\n');
+            }
+            summary.append(chunk.getText());
+            if (summary.length() > 1200) {
+                summary.setLength(1200);
+                summary.append('…');
+                break;
+            }
+        }
+        return new DocumentSummary(document.get().filename(), summary.toString());
     }
 
     private DocumentInfo toDocumentInfo(SearchResult result) {

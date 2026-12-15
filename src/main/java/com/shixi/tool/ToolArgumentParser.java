@@ -2,6 +2,7 @@ package com.shixi.tool;
 
 import org.springframework.stereotype.Component;
 
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -20,17 +21,20 @@ import java.util.regex.Pattern;
 @Component
 public class ToolArgumentParser {
 
-    public static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    public static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ISO_LOCAL_DATE;
 
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern CHINESE_DATE =
             Pattern.compile("(\\d{4})\\s*年\\s*(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*(?:日|号)?");
-    private static final Pattern DAYS = Pattern.compile("(\\d+)\\s*天");
-    private static final Pattern CHINESE_DAYS = Pattern.compile("([一二两三四五六七八九十]+)\\s*天");
-    private static final Pattern LEAVE_APPLICATION_ID = Pattern.compile("\\bL\\d{4}\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern REIMBURSEMENT_APPLICATION_ID = Pattern.compile("\\bR\\d{4}\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern MONEY =
-            Pattern.compile("(?<![A-Za-z])(?:金额)?\\s*(\\d+(?:\\.\\d+)?)\\s*(?:元|块|rmb|RMB)");
+    // 先取完整数值再校验，避免把负数、小数和千分位金额中的尾数当作申请值。
+    private static final String QUANTITY = "(?<![A-Za-z\\d.．])((?:[负−－-]\\s*)?\\d+(?:[.,，．]\\d+)*)\\s*";
+    private static final Pattern DAYS = Pattern.compile(QUANTITY + "天(?!\\s*半)");
+    private static final Pattern CHINESE_DAYS = Pattern.compile("((?:[负−－-]\\s*)?[一二两三四五六七八九十]+)\\s*天(?!\\s*半)");
+    private static final Pattern MONEY = Pattern.compile(QUANTITY + "(?:元|块|rmb)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MONEY_FORMAT = Pattern.compile("(?:\\d+|\\d{1,3}(?:,\\d{3})+)(?:\\.\\d{1,2}0*)?");
+    private static final Pattern LEAVE_REASON = Pattern.compile("(?:原因|事由|理由)\\s*[：:是为]\\s*(.+)", Pattern.DOTALL);
+    private static final Pattern LEAVE_APPLICATION_ID = applicationIdPattern("L");
+    private static final Pattern REIMBURSEMENT_APPLICATION_ID = applicationIdPattern("R");
 
     private static final Map<String, Integer> CHINESE_NUMBERS = Map.ofEntries(
             Map.entry("一", 1), Map.entry("二", 2), Map.entry("两", 2), Map.entry("三", 3),
@@ -52,31 +56,37 @@ public class ToolArgumentParser {
         if (message == null) {
             return Optional.empty();
         }
-        Matcher isoMatcher = ISO_DATE.matcher(message);
-        if (isoMatcher.find()) {
-            return Optional.of(isoMatcher.group());
-        }
-        Matcher chineseMatcher = CHINESE_DATE.matcher(message);
-        if (chineseMatcher.find()) {
-            LocalDate date = LocalDate.of(
-                    Integer.parseInt(chineseMatcher.group(1)),
-                    Integer.parseInt(chineseMatcher.group(2)),
-                    Integer.parseInt(chineseMatcher.group(3))
-            );
-            return Optional.of(date.format(DATE_FORMATTER));
+        try {
+            Matcher iso = ISO_DATE.matcher(message);
+            if (iso.find()) {
+                return Optional.of(LocalDate.parse(iso.group(), DATE_FORMATTER).toString());
+            }
+            Matcher chinese = CHINESE_DATE.matcher(message);
+            if (chinese.find()) {
+                return Optional.of(LocalDate.of(
+                        Integer.parseInt(chinese.group(1)),
+                        Integer.parseInt(chinese.group(2)),
+                        Integer.parseInt(chinese.group(3))).toString());
+            }
+        } catch (DateTimeException invalidDate) {
+            return Optional.empty();
         }
         return Optional.empty();
     }
 
+    /** 只判断是否写了具体日期，便于区分日期无效和缺少日期。 */
+    static boolean hasAbsoluteDate(String message) {
+        return message != null && (ISO_DATE.matcher(message).find() || CHINESE_DATE.matcher(message).find());
+    }
+
     /** 抽取开始日期：绝对日期优先，其次把"今天/明天/后天"按系统当前日期换算成绝对日期。 */
     public Optional<String> extractStartDate(String message) {
-        Optional<String> absolute = extractDate(message);
-        if (absolute.isPresent()) {
-            return absolute;
+        if (message == null || hasAbsoluteDate(message)) {
+            return extractDate(message);
         }
         // 只有确实出现相对日期词时才去读系统时间，避免为一次注定失败的解析多调一次时间工具
         return RELATIVE_DATES.entrySet().stream()
-                .filter(entry -> message != null && message.contains(entry.getKey()))
+                .filter(entry -> message.contains(entry.getKey()))
                 .max(Map.Entry.comparingByValue())
                 .map(entry -> LocalDate.parse(timeTools.getCurrentDate(), DATE_FORMATTER)
                         .plusDays(entry.getValue())
@@ -89,12 +99,22 @@ public class ToolArgumentParser {
             return Optional.empty();
         }
         Matcher matcher = DAYS.matcher(message);
-        if (matcher.find()) {
-            return Optional.of(Integer.parseInt(matcher.group(1)));
-        }
         Matcher chineseMatcher = CHINESE_DAYS.matcher(message);
+        if (matcher.find()) {
+            String value = matcher.group(1);
+            if (matcher.find() || chineseMatcher.find() || !value.matches("\\d+")) {
+                return Optional.empty();
+            }
+            try {
+                int days = Integer.parseInt(value);
+                return days > 0 ? Optional.of(days) : Optional.empty();
+            } catch (NumberFormatException ignored) {
+                return Optional.empty();
+            }
+        }
         if (chineseMatcher.find()) {
-            return Optional.ofNullable(CHINESE_NUMBERS.get(chineseMatcher.group(1)));
+            Integer days = CHINESE_NUMBERS.get(chineseMatcher.group(1));
+            return chineseMatcher.find() ? Optional.empty() : Optional.ofNullable(days);
         }
         return Optional.empty();
     }
@@ -105,13 +125,25 @@ public class ToolArgumentParser {
             return Optional.empty();
         }
         Matcher matcher = MONEY.matcher(message);
-        while (matcher.find()) {
-            double amount = Double.parseDouble(matcher.group(1));
-            if (amount > 0) {
-                return Optional.of(amount);
-            }
+        if (!matcher.find()) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        String value = matcher.group(1).replace('，', ',');
+        if (matcher.find() || !MONEY_FORMAT.matcher(value).matches()) {
+            return Optional.empty();
+        }
+        double amount = Double.parseDouble(value.replace(",", ""));
+        return amount > 0 && Double.isFinite(amount) ? Optional.of(amount) : Optional.empty();
+    }
+
+    private static Pattern applicationIdPattern(String prefix) {
+        return Pattern.compile("(?<![A-Za-z0-9])" + prefix + "(?:\\d{4}|[0-9A-F]{12})(?![A-Za-z0-9])",
+                Pattern.CASE_INSENSITIVE);
+    }
+
+    public static boolean hasApplicationId(String message) {
+        return message != null && (LEAVE_APPLICATION_ID.matcher(message).find()
+                || REIMBURSEMENT_APPLICATION_ID.matcher(message).find());
     }
 
     public Optional<String> extractLeaveApplicationId(String message) {
@@ -120,6 +152,14 @@ public class ToolArgumentParser {
 
     public Optional<String> extractReimbursementApplicationId(String message) {
         return firstMatch(REIMBURSEMENT_APPLICATION_ID, message);
+    }
+
+    public Optional<String> extractLeaveReason(String message) {
+        if (message == null) {
+            return Optional.empty();
+        }
+        Matcher matcher = LEAVE_REASON.matcher(message);
+        return matcher.find() ? Optional.of(matcher.group(1).strip()).filter(reason -> !reason.isEmpty()) : Optional.empty();
     }
 
     /**
@@ -153,7 +193,8 @@ public class ToolArgumentParser {
 
     /** 请求里是否用了相对日期，用于在回执里如实说明还调用了 getCurrentDate。 */
     public boolean usesRelativeDate(String message) {
-        return message != null && RELATIVE_DATES.keySet().stream().anyMatch(message::contains);
+        return message != null && !hasAbsoluteDate(message)
+                && RELATIVE_DATES.keySet().stream().anyMatch(message::contains);
     }
 
     public String endDateOf(String startDate, int days) {

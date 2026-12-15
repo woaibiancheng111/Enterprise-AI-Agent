@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS leave_applications (
   days INT NOT NULL,
   reason VARCHAR(512) NOT NULL,
   status VARCHAR(32) NOT NULL,
+  balance_reserved TINYINT(1) NULL,
   apply_date DATE NOT NULL,
   reviewer_id VARCHAR(64) NULL,
   review_comment VARCHAR(512) NULL,

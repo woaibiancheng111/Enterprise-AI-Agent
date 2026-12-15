@@ -2,6 +2,7 @@ package com.shixi.mcp;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.autoconfigure.mcp.server.McpServerProperties;
 import org.springframework.ai.model.function.FunctionCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 
@@ -21,7 +22,9 @@ import static org.mockito.Mockito.when;
 class McpIntegrationServiceTest {
 
     private final ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
-    private final McpIntegrationService service = new McpIntegrationService(provider, new ObjectMapper());
+    private final McpServerProperties server = new McpServerProperties();
+    private final McpIntegrationService service =
+            new McpIntegrationService(provider, new ObjectMapper(), server, "/test/");
 
     @Test
     void rejectsBusinessWriteToolsOutsideGateway() {
@@ -72,6 +75,7 @@ class McpIntegrationServiceTest {
 
     @Test
     void statusReportsRegisteredToolCountAndDomains() {
+        server.setName("enterprise-mcp-server");
         FunctionCallback[] callbacks = {
                 stubTool("getCurrentDate", "获取当前日期", "{}"),
                 stubTool("getEmployeeInfo", "查询员工信息", "{}")
@@ -84,6 +88,24 @@ class McpIntegrationServiceTest {
         assertEquals("enterprise-mcp-server", status.serverName());
         assertEquals(2, status.toolCount());
         assertEquals(List.of("employee-service", "time"), status.domains());
+    }
+
+    @Test
+    void statusReflectsLocalServerConfiguration() {
+        server.setEnabled(false);
+        server.setName("local-test");
+        server.setType(McpServerProperties.ServerType.ASYNC);
+        server.setSseMessageEndpoint("/messages");
+        when(provider.getToolCallbacks()).thenReturn(new FunctionCallback[0]);
+
+        McpIntegrationService.McpStatus status = service.status();
+
+        assertEquals(false, status.enabled());
+        assertEquals("local-test", status.serverName());
+        assertEquals("ASYNC", status.serverType());
+        assertEquals("/test/sse", status.sseEndpoint());
+        assertEquals("/test/messages", status.messageEndpoint());
+        assertEquals(0, status.toolCount());
     }
 
     private FunctionCallback stubTool(String name, String description, String output) {
