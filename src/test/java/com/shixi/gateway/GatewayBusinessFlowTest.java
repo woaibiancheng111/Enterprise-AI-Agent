@@ -48,12 +48,14 @@ class GatewayBusinessFlowTest {
     private final TimeTools time = mock(TimeTools.class);
     private final KnowledgeBaseTools knowledge = mock(KnowledgeBaseTools.class);
     private final ToolIntentClassifier classifier = new ToolIntentClassifier();
+    private final ToolArgumentParser parser = new ToolArgumentParser(time);
     private final AgentGatewayService gateway = new AgentGatewayService(
             new ToolPolicyService(new EmployeeTargetResolver(business), classifier),
-            new ToolConfirmationService(),
+            ConfirmationFixture.service(),
             new ToolOrchestrationService(time, new EmployeeServiceTools(business, audit), knowledge,
-                    new ToolArgumentParser(time), new ToolResponseFormatter(business)),
-            audit, classifier);
+                    parser, new ToolResponseFormatter(business)),
+            audit, classifier, parser, new ApplicationConversation(ConfirmationFixture.database(),
+                    new com.fasterxml.jackson.databind.ObjectMapper(), parser));
 
     @BeforeEach
     void setUp() {
@@ -124,6 +126,19 @@ class GatewayBusinessFlowTest {
     }
 
     @Test
+    void relativeDateIsFrozenAtPreviewEvenIfConfirmationCrossesMidnight() {
+        when(time.getCurrentDate()).thenReturn("2026-05-11", "2026-05-12");
+        when(business.applyLeave("E001", "PERSONAL", START, START, REASON))
+                .thenReturn(new EmployeeBusinessService.LeaveApplicationResult(true, "已提交", "L0009"));
+        var pending = gateway.handle("我明天请 1 天事假", "chat");
+        assertTrue(pending.content().contains("2026-05-12"));
+        assertTrue(pending.content().contains("事假"));
+        assertEquals(GatewayExecutionStatus.SUCCEEDED, gateway.confirm(pending.confirmationToken(), "chat").executionStatus());
+        verify(time).getCurrentDate();
+        verify(business).applyLeave("E001", "PERSONAL", START, START, REASON);
+    }
+
+    @Test
     void insufficientLeaveBalanceStopsBeforeSubmission() {
         when(business.findLeaveBalance("E001")).thenReturn(Optional.of(new LeaveBalanceEntity("E001", 1, 5, 10, 0)));
         var pending = gateway.handle("帮员工 E001 申请 2026-05-09 开始的 3 天年假", "chat");
@@ -136,11 +151,31 @@ class GatewayBusinessFlowTest {
     }
 
     @Test
-    void missingAmountStopsBeforeSubmission() {
-        var pending = gateway.handle("帮员工 E001 报销交通费", "chat");
-        var response = gateway.confirm(pending.confirmationToken(), "chat");
+    void fillsAndCorrectsLeaveBeforeConfirmation() {
+        when(time.getCurrentDate()).thenReturn("2026-05-11");
+        assertNull(gateway.handle("我要请假", "multi").confirmationToken());
+        assertNull(gateway.handle("明天", "multi").confirmationToken());
+        assertNull(gateway.handle("两天", "multi").confirmationToken());
+        assertNull(gateway.handle("改成三天", "multi").confirmationToken());
+        var preview = gateway.handle("年假", "multi");
+        assertTrue(preview.confirmationRequired());
+        assertTrue(preview.content().contains("2026-05-14"));
+        verify(business, never()).applyLeave(any(), any(), any(), any(), any());
+    }
 
-        assertEquals(GatewayExecutionStatus.FAILED, response.executionStatus());
+    @Test
+    void fillsExpenseAndClearsIncompleteDraft() {
+        gateway.handle("我要报销交通费", "multi");
+        assertTrue(gateway.handle("80 元", "multi").confirmationRequired());
+        gateway.handle("我要请假", "multi");
+        assertTrue(gateway.handle("取消草稿", "multi").content().contains("已清除"));
+    }
+
+    @Test
+    void missingAmountStopsBeforeSubmission() {
+        var response = gateway.handle("帮员工 E001 报销交通费", "chat");
+        assertEquals(GatewayExecutionStatus.NOT_EXECUTED, response.executionStatus());
+        assertNull(response.confirmationToken());
         assertTrue(response.content().contains("缺少有效金额"));
         verify(business, never()).applyReimbursement(any(), any(), anyDouble(), any(), any());
     }

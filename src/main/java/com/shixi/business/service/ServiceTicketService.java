@@ -38,8 +38,15 @@ public class ServiceTicketService {
         if (ticket.ticketId() == null || ticket.ticketId().isBlank()) {
             throw new IllegalArgumentException("工单编号不能为空");
         }
+        if (!ticket.ticketId().matches("[a-zA-Z0-9_-]{1,64}") || ticket.priority() == null
+                || !ticket.priority().matches("P[0-3]")) {
+            throw new IllegalArgumentException("工单编号或优先级无效");
+        }
         ServiceTicketEntity existing = serviceTicketMapper.selectById(ticket.ticketId());
         if (existing != null) {
+            if (!java.util.Objects.equals(existing.getEmployeeId(), ticket.employeeId())) {
+                throw new IllegalStateException("工单编号已使用，请重新起草");
+            }
             return alreadySubmitted(ticket, existing.getSubmittedAt());
         }
 
@@ -55,7 +62,7 @@ public class ServiceTicketService {
                 ticket.priority(),
                 ServiceTicketDraft.STATUS_SUBMITTED,
                 ticket.assigneeGroup(),
-                ticket.sla(),
+                ServiceTicketDraftService.detectSla(ticket.priority()),
                 toJson(ticket.requiredFields()),
                 toJson(ticket.actionItems()),
                 user.userId(),

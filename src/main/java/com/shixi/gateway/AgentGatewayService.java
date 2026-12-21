@@ -1,6 +1,8 @@
 package com.shixi.gateway;
 
+import com.shixi.tool.ToolArgumentParser;
 import com.shixi.tool.ToolOrchestrationService;
+import com.shixi.tool.ToolResponseFormatter;
 import com.shixi.business.service.ToolAuditService;
 import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
@@ -22,13 +24,18 @@ public class AgentGatewayService {
     private final ToolOrchestrationService toolOrchestrationService;
     private final ToolAuditService toolAuditService;
     private final ToolIntentClassifier intentClassifier;
+    private final ToolArgumentParser argumentParser;
+    private final ApplicationConversation conversation;
 
     public AgentGatewayService(
             ToolPolicyService toolPolicyService,
             ToolConfirmationService confirmationService,
             ToolOrchestrationService toolOrchestrationService,
             ToolAuditService toolAuditService,
-            ToolIntentClassifier intentClassifier) {
+            ToolIntentClassifier intentClassifier,
+            ToolArgumentParser argumentParser, ApplicationConversation conversation) {
+        this.conversation = conversation;
+        this.argumentParser = argumentParser;
         this.toolPolicyService = toolPolicyService;
         this.confirmationService = confirmationService;
         this.toolOrchestrationService = toolOrchestrationService;
@@ -50,7 +57,19 @@ public class AgentGatewayService {
         String effectiveMessage = requireMessage(message);
         String effectiveChatId = normalizeChatId(chatId);
         CurrentUser user = CurrentUserContext.require();
+        var followUp = conversation.followUp(user, effectiveChatId, effectiveMessage);
+        if (followUp != null) effectiveMessage = followUp.original();
         ToolIntentClassifier.Classification route = intentClassifier.classify(effectiveMessage);
+        boolean cancelDraft = effectiveMessage.matches("取消|取消草稿|清空草稿");
+        if (route.routeType() == ToolIntentClassifier.RouteType.DECLINED_SUBMISSION || cancelDraft) {
+            conversation.clear(user, effectiveChatId);
+            if (cancelDraft) {
+                return GatewayToolResponse.fromDecision(true, traceId, GatewayExecutionStatus.NOT_EXECUTED,
+                        "已清除未补齐的申请。待确认操作请在对应卡片上取消。",
+                        new ToolAccessDecision(ToolAccessDecision.Decision.ALLOW, ToolRiskLevel.LOW,
+                                "clearDraft", null, null, "清除草稿"), null, null);
+            }
+        }
         if (route.routeType() == ToolIntentClassifier.RouteType.KNOWLEDGE) {
             ToolOrchestrationService.ToolExecutionResult result =
                     toolOrchestrationService.executeKnowledgeQuery(effectiveMessage);
@@ -60,6 +79,11 @@ public class AgentGatewayService {
         }
         ToolAccessDecision decision = toolPolicyService.evaluate(user, effectiveMessage);
 
+        if (followUp != null && (!Objects.equals(followUp.employee(), decision.targetEmployeeId())
+                || !followUp.tool().equals(decision.toolName()))) {
+            conversation.clear(user, effectiveChatId);
+            throw new ForbiddenException("申请目标已变更，请重新发起申请");
+        }
         if (decision.decision() == ToolAccessDecision.Decision.DENY) {
             GatewayToolResponse response = GatewayToolResponse.fromDecision(
                     false,
@@ -75,18 +99,30 @@ public class AgentGatewayService {
         }
 
         if (decision.decision() == ToolAccessDecision.Decision.NEED_CONFIRMATION) {
+            var draft = argumentParser.prepareApplication(decision.toolName(),
+                    followUp == null ? effectiveMessage : followUp.render());
+            String preview = ToolResponseFormatter.applicationPreview(draft);
+            if (draft instanceof ToolArgumentParser.Incomplete) {
+                if (followUp == null) conversation.remember(user, effectiveChatId, effectiveMessage, decision);
+                GatewayToolResponse response = GatewayToolResponse.fromDecision(false, traceId,
+                        GatewayExecutionStatus.NOT_EXECUTED, preview, decision, null, null);
+                audit("POLICY_DECISION", user, effectiveMessage, effectiveChatId, decision, response);
+                return response;
+            }
+            if (followUp == null) conversation.clear(user, effectiveChatId);
             ToolConfirmationService.PendingToolCall pending = confirmationService.create(
                     user,
                     effectiveMessage,
                     decision,
                     traceId,
-                    effectiveChatId
+                    effectiveChatId,
+                    draft
             );
             GatewayToolResponse response = GatewayToolResponse.fromDecision(
                     true,
                     traceId,
                     GatewayExecutionStatus.PENDING_CONFIRMATION,
-                    "检测到高风险写入工具，已暂停执行。请确认后再提交。",
+                    preview,
                     decision,
                     pending.token(),
                     pending.expiresAt().toString()
@@ -120,6 +156,7 @@ public class AgentGatewayService {
         return response;
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public GatewayToolResponse confirm(String confirmationToken, String chatId) {
         String effectiveChatId = normalizeChatId(chatId);
         CurrentUser user = CurrentUserContext.require();
@@ -164,11 +201,9 @@ public class AgentGatewayService {
 
         Optional<ToolOrchestrationService.ToolExecutionResult> executionResult;
         try {
-            executionResult = toolOrchestrationService.executeApprovedTool(
-                    pending.decision().toolName(),
-                    pending.message(),
-                    pending.decision().targetEmployeeId()
-            ).filter(result -> pending.decision().toolName().equals(result.toolName()));
+            executionResult = Optional.of(toolOrchestrationService.executeApplication(
+                    pending.decision().toolName(), pending.draft(), pending.decision().targetEmployeeId()
+            )).filter(result -> pending.decision().toolName().equals(result.toolName()));
         } catch (ForbiddenException e) {
             return toolLayerDenied(
                     user, pending.message(), pending.chatId(), pending.traceId(), pending.decision(), e);
@@ -196,6 +231,7 @@ public class AgentGatewayService {
         return response;
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public GatewayToolResponse cancel(String confirmationToken, String chatId) {
         String effectiveChatId = normalizeChatId(chatId);
         CurrentUser user = CurrentUserContext.require();

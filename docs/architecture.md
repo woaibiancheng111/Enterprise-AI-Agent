@@ -1,5 +1,8 @@
 # 企业服务台当前架构
 
+[会话补全、跨实例确认与工单流转](service-workflows.md) · 多实例需共用 MySQL、登录签名密钥和应用时区。
+
+
 [审批规则与组织关系](approval.md) · 直属主管、部门总监、HR 考勤专员、HR 负责人和财务按节点处理申请。系统管理员没有审批权限。
 
 
@@ -67,7 +70,7 @@ flowchart LR
 
 综合办理返回的 `ticket` 字段与 `/api/enterprise/ticket` 草稿结构相同，字段包括 `requiredFields`、`missingFields`、`priority` 和 `status`。[`ServiceTicketCard.vue`](../frontend/src/components/ServiceTicketCard.vue) 会在同一张卡片中补齐所有 `missingFields`，补齐后把详情并入 description，将状态改为 `READY_TO_SUBMIT`。
 
-只有用户点击“提交服务请求”后，前端才调用 `/api/enterprise/ticket/submit`。[`ServiceTicketService`](../src/main/java/com/shixi/business/service/ServiceTicketService.java) 校验缺失字段和状态，再写入 `service_tickets`，ticketId 同时作为幂等键。工单草稿生成本身不写业务库。
+只有用户点击“提交服务请求”后，前端才调用 `/api/tickets`。[`ServiceTicketService`](../src/main/java/com/shixi/business/service/ServiceTicketService.java) 校验缺失字段和状态，再写入 `service_tickets`，ticketId 同时作为幂等键。工单草稿生成本身不写业务库。
 
 ### 业务表单与审批
 

@@ -1,5 +1,9 @@
 package com.shixi.tool;
 
+import com.shixi.tool.ToolArgumentParser.ApplicationDraft;
+import com.shixi.tool.ToolArgumentParser.Leave;
+import com.shixi.tool.ToolArgumentParser.Reimbursement;
+import com.shixi.tool.ToolArgumentParser.Incomplete;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -59,8 +63,8 @@ public class ToolOrchestrationService {
             case "getEmployeeInfo" -> employeeId
                     .map(this::employeeInfo)
                     .map(content -> ToolExecutionResult.text(toolName, content));
-            case "applyLeave" -> employeeId.map(id -> applyLeave(message, id));
-            case "applyReimbursement" -> employeeId.map(id -> applyReimbursement(message, id));
+            case "applyLeave", "applyReimbursement" -> employeeId.map(id ->
+                    executeApplication(toolName, argumentParser.prepareApplication(toolName, message), id));
             case "getApplicationStatus" -> applicationStatus(message)
                     .map(content -> ToolExecutionResult.text(toolName, content))
                     .or(() -> Optional.of(ToolExecutionResult.unfulfilled(toolName,
@@ -119,79 +123,51 @@ public class ToolOrchestrationService {
         return Optional.empty();
     }
 
-    private ToolExecutionResult applyLeave(String message, String employeeId) {
-        Optional<String> startDate = argumentParser.extractStartDate(message);
-        if (startDate.isEmpty()) {
-            if (ToolArgumentParser.hasAbsoluteDate(message)) {
-                return ToolExecutionResult.unfulfilled("applyLeave", "请假日期或天数无效，请核对后再提交。");
-            }
-            return ToolExecutionResult.unfulfilled("applyLeave",
-                    "已识别到请假申请，还差开始日期。直接补一句 `明天`、`后天` 或 `2026-05-12` 即可。");
-        }
-        Optional<Integer> days = argumentParser.extractDays(message);
-        if (days.isEmpty()) {
-            return ToolExecutionResult.unfulfilled("applyLeave",
-                    "已识别到请假申请，还差请假天数。请提供一个正整数，例如 1 天或 3 天。");
-        }
-        Optional<String> leaveType = argumentParser.detectLeaveType(message);
-        if (leaveType.isEmpty()) {
-            return ToolExecutionResult.unfulfilled("applyLeave",
-                    "已识别到请假申请，还差假期类型。请说明是年假、病假、事假、婚假还是产假。");
-        }
+    public ToolExecutionResult executeApplication(String toolName, ApplicationDraft draft, String employeeId) {
+        return switch (draft) {
+            case Incomplete missing -> ToolExecutionResult.unfulfilled(toolName, missing.reason());
+            case Leave leave when "applyLeave".equals(toolName) -> applyLeave(leave, employeeId);
+            case Reimbursement reimbursement when "applyReimbursement".equals(toolName) ->
+                    applyReimbursement(reimbursement, employeeId);
+            default -> throw new IllegalArgumentException("申请内容与确认的工具不匹配");
+        };
+    }
 
-        String endDate = argumentParser.endDateOf(startDate.get(), days.get());
-
+    private ToolExecutionResult applyLeave(Leave leave, String employeeId) {
         Integer remainingDays = null;
-        if (!"PERSONAL".equals(leaveType.get())) {
+        if (!"PERSONAL".equals(leave.type())) {
             EmployeeServiceTools.LeaveBalanceInfo balance = employeeServiceTools.getLeaveBalance(employeeId);
             if (balance == null) {
                 return ToolExecutionResult.unfulfilled("applyLeave", formatter.toolNotFound(
-                        "getLeaveBalance",
-                        "未找到员工 `" + employeeId + "` 的假期余额，暂不提交请假申请。"));
+                        "getLeaveBalance", "未找到员工 `" + employeeId + "` 的假期余额，暂不提交请假申请。"));
             }
-            int availableDays = availableLeaveDays(balance, leaveType.get());
-            if (availableDays < days.get()) {
+            int availableDays = availableLeaveDays(balance, leave.type());
+            if (availableDays < leave.days()) {
                 return ToolExecutionResult.unfulfilled("applyLeave",
-                        formatter.insufficientLeaveBalance(employeeId, leaveType.get(), days.get(), availableDays));
+                        formatter.insufficientLeaveBalance(employeeId, leave.type(), leave.days(), availableDays));
             }
-            remainingDays = availableDays - days.get();
+            remainingDays = availableDays - leave.days();
         }
-
-        String reason = argumentParser.extractLeaveReason(message).orElse("由智能工具调用根据用户描述创建");
-        EmployeeServiceTools.LeaveApplicationResult result = employeeServiceTools.applyLeave(
-                employeeId, leaveType.get(), startDate.get(), endDate, reason);
+        var result = employeeServiceTools.applyLeave(
+                employeeId, leave.type(), leave.start(), leave.end(), leave.reason());
         if (!result.isSuccess()) {
             return ToolExecutionResult.unfulfilled("applyLeave", formatter.leaveApplicationFailed(
-                    employeeId, result.getMessage(), leaveType.get(), startDate.get(), endDate, days.get()));
+                    employeeId, result.getMessage(), leave.type(), leave.start(), leave.end(), leave.days()));
         }
         return ToolExecutionResult.text("applyLeave", formatter.leaveApplied(
-                employeeId,
-                result.getApplicationId(),
-                leaveType.get(),
-                startDate.get(),
-                endDate,
-                days.get(),
-                remainingDays,
-                argumentParser.usesRelativeDate(message)
-        ));
+                employeeId, result.getApplicationId(), leave.type(), leave.start(), leave.end(), leave.days(),
+                remainingDays, leave.relativeDate()));
     }
 
-    private ToolExecutionResult applyReimbursement(String message, String employeeId) {
-        Optional<Double> amount = argumentParser.extractAmount(message);
-        if (amount.isEmpty()) {
-            return ToolExecutionResult.unfulfilled("applyReimbursement",
-                    "已识别到报销工具调用意图，但缺少有效金额。请补充报销金额，例如：`帮张三申请交通费报销 80 元`。");
-        }
-
-        String type = argumentParser.detectReimbursementType(message);
-        EmployeeServiceTools.ReimbursementResult result = employeeServiceTools.applyReimbursement(
-                employeeId, type, amount.get(), "由智能工具调用根据用户描述创建", null);
+    private ToolExecutionResult applyReimbursement(Reimbursement draft, String employeeId) {
+        var result = employeeServiceTools.applyReimbursement(
+                employeeId, draft.type(), draft.amount(), "由智能工具调用根据用户描述创建", null);
         if (!result.isSuccess()) {
             return ToolExecutionResult.unfulfilled("applyReimbursement",
-                    formatter.reimbursementFailed(employeeId, result.getMessage(), type, amount.get()));
+                    formatter.reimbursementFailed(employeeId, result.getMessage(), draft.type(), draft.amount()));
         }
         return ToolExecutionResult.text("applyReimbursement",
-                formatter.reimbursementApplied(employeeId, result.getApplicationId(), type, amount.get()));
+                formatter.reimbursementApplied(employeeId, result.getApplicationId(), draft.type(), draft.amount()));
     }
 
     private String timeAnswer() {

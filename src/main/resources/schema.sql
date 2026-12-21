@@ -155,3 +155,39 @@ CREATE TABLE IF NOT EXISTS employee_managers (
   FOREIGN KEY (employee_id) REFERENCES employees(employee_id),
   FOREIGN KEY (manager_id) REFERENCES employees(employee_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS confirmation_guard (
+  id INT PRIMARY KEY
+) ENGINE=InnoDB;
+INSERT IGNORE INTO confirmation_guard (id) VALUES (1);
+
+CREATE TABLE IF NOT EXISTS pending_confirmations (
+  token VARCHAR(36) PRIMARY KEY,
+  user_id VARCHAR(64) NOT NULL,
+  expires_ms BIGINT NOT NULL,
+  payload TEXT NOT NULL,
+  KEY idx_confirmation_expiry (expires_ms),
+  KEY idx_confirmation_owner (user_id, expires_ms)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS application_conversations (
+  user_id VARCHAR(64) NOT NULL,
+  chat_id VARCHAR(128) NOT NULL,
+  expires_ms BIGINT NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY (user_id, chat_id),
+  KEY idx_conversation_expiry (expires_ms)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS ticket_events (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  ticket_id VARCHAR(64) NOT NULL,
+  event_type VARCHAR(32) NOT NULL,
+  actor_id VARCHAR(64) NOT NULL,
+  note VARCHAR(512) NOT NULL,
+  rating INT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  reminder_key VARCHAR(64) NULL UNIQUE,
+  KEY idx_ticket_history (ticket_id, id),
+  FOREIGN KEY (ticket_id) REFERENCES service_tickets(ticket_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

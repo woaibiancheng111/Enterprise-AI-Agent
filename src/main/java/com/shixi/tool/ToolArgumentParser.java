@@ -201,6 +201,51 @@ public class ToolArgumentParser {
         return LocalDate.parse(startDate, DATE_FORMATTER).plusDays(days - 1L).format(DATE_FORMATTER);
     }
 
+    /** 一次解析生成不可变的申请，预览和提交使用同一组字段。 */
+    public ApplicationDraft prepareApplication(String toolName, String message) {
+        if ("applyReimbursement".equals(toolName)) {
+            double amount = extractAmount(message).orElse(0.0);
+            if (amount <= 0 || amount > 9_999_999_999.99) {
+                return new Incomplete("缺少有效金额。请写明一笔报销金额，例如“申请交通费报销 80 元”。");
+            }
+            return new Reimbursement(detectReimbursementType(message), amount);
+        }
+        if (!"applyLeave".equals(toolName)) {
+            throw new IllegalArgumentException("不支持的申请类型");
+        }
+        Optional<String> start = extractStartDate(message);
+        if (start.isEmpty()) {
+            return new Incomplete(hasAbsoluteDate(message) ? "请假日期或天数无效，请核对后再提交。"
+                    : "请假还差开始日期，请补充日期，例如“明天”。");
+        }
+        int days = extractDays(message).orElse(0);
+        if (days == 0) {
+            return new Incomplete("还差请假天数。请提供一个正整数，例如 1 天或 3 天。");
+        }
+        Optional<String> type = detectLeaveType(message);
+        if (type.isEmpty()) {
+            return new Incomplete("还差假期类型。请说明是年假、病假、事假、婚假还是产假。");
+        }
+        String end = endDateOf(start.get(), days);
+        if (LocalDate.parse(start.get()).getYear() < 1000 || LocalDate.parse(end).getYear() > 9999) {
+            return new Incomplete("请假日期或天数无效，请核对后再提交。");
+        }
+        String reason = extractLeaveReason(message).orElse("由智能工具调用根据用户描述创建");
+        if (reason.length() > 512) return new Incomplete("请假原因不能超过 512 个字符。");
+        return new Leave(type.get(), start.get(), end, days, reason, usesRelativeDate(message));
+    }
+
+    @com.fasterxml.jackson.annotation.JsonTypeInfo(use = com.fasterxml.jackson.annotation.JsonTypeInfo.Id.NAME, property = "kind")
+    @com.fasterxml.jackson.annotation.JsonSubTypes({
+            @com.fasterxml.jackson.annotation.JsonSubTypes.Type(value = Leave.class, name = "leave"),
+            @com.fasterxml.jackson.annotation.JsonSubTypes.Type(value = Reimbursement.class, name = "expense")
+    })
+    public sealed interface ApplicationDraft permits Leave, Reimbursement, Incomplete {}
+    public record Leave(String type, String start, String end, int days, String reason,
+                        boolean relativeDate) implements ApplicationDraft {}
+    public record Reimbursement(String type, double amount) implements ApplicationDraft {}
+    public record Incomplete(String reason) implements ApplicationDraft {}
+
     private Optional<String> firstMatch(Pattern pattern, String message) {
         if (message == null) {
             return Optional.empty();

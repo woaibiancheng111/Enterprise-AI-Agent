@@ -28,11 +28,13 @@
     </form>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <ServiceTicketCard v-if="draft" :draft="draft" @submitting="submitting = $event" @submitted="submitted = true" />
+    <TicketInbox :desk="user.role === 'HR'" :submitted="submitted" />
   </section>
 </template>
 
 <script setup lang="ts">
 import { ref } from "vue";
+import TicketInbox from "../components/TicketInbox.vue";
 import ServiceTicketCard from "../components/ServiceTicketCard.vue";
 import { draftServiceTicket, extractErrorMessage } from "../services/enterpriseApi";
 import type { ServiceTicketDraft, UserProfile } from "../types/enterprise";

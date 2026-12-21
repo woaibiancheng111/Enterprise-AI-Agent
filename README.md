@@ -1,5 +1,8 @@
 # Enterprise AI Agent
 
+[会话补全、跨实例确认与工单流转](docs/service-workflows.md) · 多实例需共用 MySQL、登录签名密钥和应用时区。
+
+
 > [多级审批配置](docs/approval.md) · 上线前请配置直属主管关系和各节点账号。缺少审批人时，申请会停留在待审批状态。
 
 
@@ -89,7 +92,7 @@ flowchart LR
 | `我想申请交通费报销 80 元` | `NEED_CONFIRMATION`，可在卡片中确认或取消 |
 | `我明天请 1 天年假` | 确认后检查日期、天数、假种和余额，符合条件时创建待审批申请 |
 
-`decision` 表示策略结论，`executionStatus` 表示执行进度。收到 `PENDING_CONFIRMATION` 时，客户端用同一个 `chatId` 和返回的 `confirmationToken` 确认或取消。令牌绑定用户和会话，10 分钟内可用一次，保存在当前后端实例内存中。确认时会复核权限、工具名和目标员工。取消后状态为 `CANCELLED`，执行结束后状态为 `SUCCEEDED` 或 `FAILED`。可通过 `traceId` 关联策略决策、确认和工具调用记录。
+`decision` 表示策略结论，`executionStatus` 表示执行进度。收到 `PENDING_CONFIRMATION` 时，客户端用同一个 `chatId` 和返回的 `confirmationToken` 确认或取消。令牌绑定用户和会话，10 分钟内可用一次，保存在共享 MySQL 中。确认时会复核权限、工具名和目标员工。取消后状态为 `CANCELLED`，执行结束后状态为 `SUCCEEDED` 或 `FAILED`。可通过 `traceId` 关联策略决策、确认和工具调用记录。
 
 ## 申请、工单与知识库
 

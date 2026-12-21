@@ -1,6 +1,8 @@
 package com.shixi.gateway;
 
 import com.shixi.tool.ToolOrchestrationService;
+import com.shixi.tool.ToolArgumentParser;
+import com.shixi.tool.TimeTools;
 import com.shixi.business.service.ToolAuditService;
 import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
@@ -32,7 +34,7 @@ class AgentGatewayServiceTest {
             new CurrentUser("U001", "zhangsan", "E001", "张三", "EMPLOYEE");
 
     private final ToolPolicyService policyService = mock(ToolPolicyService.class);
-    private final ToolConfirmationService confirmationService = new ToolConfirmationService();
+    private final ToolConfirmationService confirmationService = ConfirmationFixture.service();
     private final ToolOrchestrationService orchestrationService = mock(ToolOrchestrationService.class);
     private final ToolAuditService auditService = mock(ToolAuditService.class);
     private final AgentGatewayService gatewayService = new AgentGatewayService(
@@ -40,7 +42,8 @@ class AgentGatewayServiceTest {
             confirmationService,
             orchestrationService,
             auditService,
-            new ToolIntentClassifier()
+            new ToolIntentClassifier(),
+            new ToolArgumentParser(mock(TimeTools.class)), mock(ApplicationConversation.class)
     );
 
     @BeforeEach
@@ -135,9 +138,9 @@ class AgentGatewayServiceTest {
         ToolAccessDecision confirmable = confirmableDecision();
         String message = "我想申请交通费报销 80 元";
         when(policyService.evaluate(USER, message)).thenReturn(confirmable);
-        when(orchestrationService.executeApprovedTool("applyReimbursement", message, "E001"))
-                .thenReturn(Optional.of(ToolOrchestrationService.ToolExecutionResult.text(
-                        "applyReimbursement", "报销已提交")));
+        var draft = new ToolArgumentParser.Reimbursement("TRANSPORT", 80.0);
+        when(orchestrationService.executeApplication("applyReimbursement", draft, "E001"))
+                .thenReturn(ToolOrchestrationService.ToolExecutionResult.text("applyReimbursement", "报销已提交"));
 
         AgentGatewayService.GatewayToolResponse pending = gatewayService.handle(message, "chat-1");
         AgentGatewayService.GatewayToolResponse confirmed =
@@ -148,7 +151,7 @@ class AgentGatewayServiceTest {
         assertEquals(GatewayExecutionStatus.SUCCEEDED, confirmed.executionStatus());
         assertThrows(IllegalArgumentException.class,
                 () -> gatewayService.confirm(pending.confirmationToken(), "chat-1"));
-        verify(orchestrationService).executeApprovedTool("applyReimbursement", message, "E001");
+        verify(orchestrationService).executeApplication("applyReimbursement", draft, "E001");
     }
 
     @Test

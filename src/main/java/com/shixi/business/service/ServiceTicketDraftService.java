@@ -156,7 +156,7 @@ public class ServiceTicketDraftService {
         return "P3";
     }
 
-    private String detectSla(String priority) {
+    static String detectSla(String priority) {
         return switch (priority) {
             case "P0" -> "2 小时内响应";
             case "P1" -> "4 小时内响应";

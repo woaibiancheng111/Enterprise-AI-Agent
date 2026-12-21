@@ -1,5 +1,7 @@
 package com.shixi.security;
 
+import com.shixi.gateway.ToolConfirmationService.ConfirmationCapacityException;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -11,6 +13,11 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    @ExceptionHandler(ConfirmationCapacityException.class)
+    public ResponseEntity<Map<String, Object>> handleConfirmationCapacity(ConfirmationCapacityException exception) {
+        return error(HttpStatus.TOO_MANY_REQUESTS, exception.getMessage());
+    }
 
     @ExceptionHandler(UnauthorizedException.class)
     public ResponseEntity<Map<String, Object>> handleUnauthorized(UnauthorizedException exception) {

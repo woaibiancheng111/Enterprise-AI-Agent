@@ -193,7 +193,7 @@ public class ToolResponseFormatter {
                 - 类型：%s
                 - 金额：%.2f 元
                 - 状态：待审批
-                """.formatted(applicationId, employeeLabel(employeeId), type, amount);
+                """.formatted(applicationId, employeeLabel(employeeId), reimbursementTypeLabel(type), amount);
     }
 
     public String reimbursementFailed(String employeeId, String reason, String type, double amount) {
@@ -204,7 +204,7 @@ public class ToolResponseFormatter {
                 - 员工：%s
                 - 类型：%s
                 - 金额：%.2f 元
-                """.formatted(reason, employeeLabel(employeeId), type, amount);
+                """.formatted(reason, employeeLabel(employeeId), reimbursementTypeLabel(type), amount);
     }
 
     public String timeAnswer(
@@ -218,7 +218,27 @@ public class ToolResponseFormatter {
                 """.formatted(currentDateTime, currentDate, dayOfWeek, monthEnd, workDaysToMonthEnd);
     }
 
-    public String leaveTypeLabel(String leaveType) {
+    public static String applicationPreview(ToolArgumentParser.ApplicationDraft draft) {
+        return switch (draft) {
+            case ToolArgumentParser.Leave leave -> "**%s · %d 天**  \n%s 至 %s".formatted(
+                    leaveTypeLabel(leave.type()), leave.days(), leave.start(), leave.end());
+            case ToolArgumentParser.Reimbursement expense -> String.format(java.util.Locale.ROOT,
+                    "**%s报销 · %.2f 元**", reimbursementTypeLabel(expense.type()), expense.amount());
+            case ToolArgumentParser.Incomplete missing -> missing.reason();
+        };
+    }
+
+    private static String reimbursementTypeLabel(String type) {
+        return switch (type) {
+            case "TRANSPORT" -> "交通费";
+            case "MEAL" -> "餐费";
+            case "TRAVEL" -> "差旅费";
+            case "OFFICE" -> "办公费";
+            default -> "其他费用";
+        };
+    }
+
+    public static String leaveTypeLabel(String leaveType) {
         return switch (leaveType) {
             case "SICK" -> "病假";
             case "PERSONAL" -> "事假";
