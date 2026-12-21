@@ -42,7 +42,7 @@
         :application="application"
         show-employee
       >
-        <template v-if="application.status === 'PENDING'">
+        <template v-if="application.status === 'PENDING' && application.approval.canReview">
           <button type="button" class="secondary-btn" :disabled="loading" @click="openReview(application, 'REJECTED')">
             驳回
           </button>

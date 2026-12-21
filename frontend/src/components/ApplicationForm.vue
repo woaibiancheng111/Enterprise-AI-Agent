@@ -27,10 +27,6 @@
             <span>请假原因</span>
             <textarea v-model.trim="leave.reason" name="reason" rows="3" required maxlength="512"></textarea>
           </label>
-          <label v-if="canApprove" class="auto-approve">
-            <input v-model="leave.autoApprove" type="checkbox" />
-            提交后自动审批通过
-          </label>
         </template>
 
         <template v-else>
@@ -60,7 +56,7 @@
       <footer class="dialog-actions">
         <button type="button" class="secondary-btn" :disabled="submitting" @click="close">取消</button>
         <button type="submit" class="primary-btn" :disabled="submitting">
-          {{ submitting ? '提交中…' : isLeave && leave.autoApprove ? '提交并通过' : '提交申请' }}
+          {{ submitting ? '提交中…' : '提交申请' }}
         </button>
       </footer>
     </form>
@@ -78,7 +74,7 @@ import type {
 } from "../types/enterprise";
 import { leaveTypes, reimbursementTypes } from "../utils/workflow";
 
-const props = defineProps<{ employee: EmployeeCard; type: WorkflowApplicationType; canApprove: boolean }>();
+const props = defineProps<{ employee: EmployeeCard; type: WorkflowApplicationType }>();
 const emit = defineEmits<{ close: []; submitted: [message: string] }>();
 const dialog = ref<HTMLDialogElement | null>(null);
 const submitting = ref(false);
@@ -90,7 +86,6 @@ const leave = reactive<SubmitLeaveRequest>({
   startDate: "",
   endDate: "",
   reason: "",
-  autoApprove: false
 });
 const expenseType = ref<SubmitReimbursementRequest["type"]>("TRAVEL");
 const amount = ref<number | "">("");
@@ -171,6 +166,4 @@ fieldset { margin: 0; padding: 0; border: 0; }
   background: #fff;
 }
 .field input:focus, .field select:focus, .field textarea:focus { border-color: #235bd6; outline: 2px solid rgb(35 91 214 / 14%); }
-.auto-approve { display: flex; gap: 8px; align-items: center; font-size: 14px; }
-.auto-approve input { width: 16px; height: 16px; margin: 0; accent-color: #235bd6; }
 </style>

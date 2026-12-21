@@ -133,3 +133,25 @@ CREATE TABLE IF NOT EXISTS tool_call_logs (
   -- risk_level 只有三个取值，基数太低，单列索引没有收益，刻意不加
   KEY idx_tool_call_logs_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS approval_steps (
+  application_id VARCHAR(32) NOT NULL,
+  step_no INT NOT NULL,
+  policy_version VARCHAR(32) NOT NULL,
+  required_role VARCHAR(32) NOT NULL,
+  decision VARCHAR(16) NULL,
+  reviewer_id VARCHAR(64) NULL,
+  reviewer_employee VARCHAR(32) NULL,
+  review_comment VARCHAR(512) NULL,
+  reviewed_at DATETIME NULL,
+  PRIMARY KEY (application_id, step_no),
+  UNIQUE KEY uk_step_employee (application_id, reviewer_employee),
+  UNIQUE KEY uk_step_user (application_id, reviewer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS employee_managers (
+  employee_id VARCHAR(32) NOT NULL PRIMARY KEY,
+  manager_id VARCHAR(32) NOT NULL,
+  FOREIGN KEY (employee_id) REFERENCES employees(employee_id),
+  FOREIGN KEY (manager_id) REFERENCES employees(employee_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

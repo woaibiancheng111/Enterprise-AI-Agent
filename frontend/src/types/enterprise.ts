@@ -17,7 +17,7 @@ export type AccessPermission =
   | "KNOWLEDGE_MANAGE"
   | "USER_MANAGE";
 
-export type UserRole = "EMPLOYEE" | "HR" | "ADMIN";
+export type UserRole = "MANAGER" | "DIRECTOR" | "FINANCE" | "HR_LEAD" | "EMPLOYEE" | "HR" | "ADMIN";
 
 export interface LoginResponse {
   token: string;
@@ -126,6 +126,18 @@ export type WorkflowApplicationType = "leave" | "reimbursement";
 export type WorkflowApplicationStatus = "PENDING" | "APPROVED" | "REJECTED";
 
 export interface WorkflowApplication {
+  approval: {
+    canReview: boolean;
+    steps: Array<{
+      ordinal: number;
+      version: string;
+      role: string;
+      decision: "APPROVED" | "REJECTED" | null;
+      reviewerId: string | null;
+      reviewedAt: string | null;
+      comment: string | null;
+    }>;
+  };
   type: WorkflowApplicationType;
   applicationId: string;
   employeeId: string;
@@ -168,7 +180,6 @@ export interface SubmitLeaveRequest {
   startDate: string;
   endDate: string;
   reason: string;
-  autoApprove: boolean;
 }
 
 export type ReimbursementType = "TRAVEL" | "MEAL" | "TRANSPORT" | "OFFICE" | "OTHER";

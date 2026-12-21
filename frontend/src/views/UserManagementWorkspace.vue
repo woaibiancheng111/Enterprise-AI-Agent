@@ -23,6 +23,10 @@
           <select :value="account.role" :disabled="busy || account.userId === user.userId" @change="updateRole(account, $event)">
             <option value="EMPLOYEE" :disabled="!account.employeeId">员工</option>
             <option value="HR" :disabled="!account.employeeId">HR</option>
+            <option value="MANAGER" :disabled="!account.employeeId">部门主管</option>
+            <option value="DIRECTOR" :disabled="!account.employeeId">部门总监</option>
+            <option value="FINANCE" :disabled="!account.employeeId">财务复核</option>
+            <option value="HR_LEAD" :disabled="!account.employeeId">HR 负责人</option>
             <option value="ADMIN">管理员</option>
           </select>
         </label>

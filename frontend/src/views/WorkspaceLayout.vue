@@ -115,7 +115,7 @@ const pageContent = ref<HTMLElement | null>(null);
 
 const health = ref<"online" | "offline" | "checking">("checking");
 const auditTitle = computed(() => currentUser.value?.role === "HR" ? "运营与审计" : "全局审计");
-const roleLabel = computed(() => ({ EMPLOYEE: "员工", HR: "人力资源", ADMIN: "系统管理员" }[currentUser.value?.role || ""] || "用户"));
+const roleLabel = computed(() => ({ EMPLOYEE: "员工", MANAGER: "部门主管", DIRECTOR: "部门总监", FINANCE: "财务复核", HR_LEAD: "HR 负责人", HR: "人力资源", ADMIN: "系统管理员" }[currentUser.value?.role || ""] || "用户"));
 const pageTitle = computed(() => {
   if (route.name === "people" && can("EMPLOYEE_DIRECTORY_READ")) return "员工服务";
   if (route.name === "operations") return auditTitle.value;

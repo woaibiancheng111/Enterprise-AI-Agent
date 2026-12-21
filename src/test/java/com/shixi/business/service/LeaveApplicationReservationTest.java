@@ -6,6 +6,8 @@ import com.shixi.business.mapper.LeaveApplicationMapper;
 import com.shixi.business.mapper.LeaveBalanceMapper;
 import com.shixi.business.mapper.ReimbursementApplicationMapper;
 import org.junit.jupiter.api.Test;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 
 import java.time.LocalDate;
 
@@ -19,8 +21,15 @@ class LeaveApplicationReservationTest {
     private static final String ID = "L12345678ABCD";
     private final LeaveBalanceMapper balances = mock(LeaveBalanceMapper.class);
     private final LeaveApplicationMapper applications = mock(LeaveApplicationMapper.class);
+    private final ApprovalService approvals = mock(ApprovalService.class);
     private final EmployeeBusinessService service = new EmployeeBusinessService(mock(EmployeeMapper.class),
-            balances, applications, mock(ReimbursementApplicationMapper.class));
+            balances, applications, mock(ReimbursementApplicationMapper.class), approvals);
+
+    @org.junit.jupiter.api.BeforeEach
+    void singleStageFixture() {
+        when(approvals.terminal(anyString(), anyString(), anyList(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+    }
 
     @Test
     void approvingAnExistingRandomIdDoesNotChargeTwice() {

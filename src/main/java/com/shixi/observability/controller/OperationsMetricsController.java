@@ -2,7 +2,6 @@ package com.shixi.observability.controller;
 
 import com.shixi.observability.dto.OperationsMetricsResponse;
 import com.shixi.observability.service.OperationsMetricsService;
-import com.shixi.security.AccessPermission;
 import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
 import com.shixi.security.ForbiddenException;
@@ -24,7 +23,7 @@ public class OperationsMetricsController {
     @GetMapping("/metrics")
     public OperationsMetricsResponse metrics(@RequestParam(required = false) Integer days) {
         CurrentUser user = CurrentUserContext.require();
-        if (!user.hasPermission(AccessPermission.WORKFLOW_MANAGE)) {
+        if (!user.isHr()) {
             throw new ForbiddenException("当前账号无权查看运营指标");
         }
         return metricsService.snapshot(days);

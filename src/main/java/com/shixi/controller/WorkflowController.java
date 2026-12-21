@@ -37,9 +37,12 @@ public class WorkflowController {
     public Object applications(
             @RequestParam(defaultValue = "all") String type,
             @RequestParam(defaultValue = "all") String status) {
-        requireWorkflowManager();
+        CurrentUser user = requireWorkflowManager();
         List<EmployeeBusinessService.WorkflowApplication> applications =
-                employeeBusinessService.listWorkflowApplications(type, status);
+                employeeBusinessService.listWorkflowApplications(type, status).stream()
+                        .filter(a -> user.isHr() || a.approval().canReview() || a.approval().steps().stream()
+                                .anyMatch(step -> user.userId().equals(step.reviewerId())))
+                        .toList();
         return Map.of(
                 "success", true,
                 "count", applications.size(),
@@ -52,8 +55,8 @@ public class WorkflowController {
     public SubmitLeaveResponse submitLeave(@RequestBody SubmitLeaveRequest request) {
         CurrentUser user = CurrentUserContext.require();
         String employeeId = resolveEmployeeId(user, request.employeeId());
-        if (request.autoApprove() && !user.hasPermission(AccessPermission.WORKFLOW_MANAGE)) {
-            throw new ForbiddenException("只有 HR 可以启用自动审批");
+        if (request.autoApprove()) {
+            throw new ForbiddenException("申请必须逐级审批");
         }
 
         EmployeeBusinessService.LeaveApplicationResult submitResult = employeeBusinessService.applyLeave(
@@ -69,22 +72,8 @@ public class WorkflowController {
             return new SubmitLeaveResponse(false, submitResult.message(), null);
         }
 
-        EmployeeBusinessService.WorkflowApplication application;
-        String message = submitResult.message();
-        if (request.autoApprove()) {
-            EmployeeBusinessService.ReviewResult reviewResult = employeeBusinessService.reviewLeaveApplication(
-                    submitResult.applicationId(),
-                    "APPROVED",
-                    "自动审批通过",
-                    user.userId()
-            );
-            audit("autoApproveLeaveApplication", reviewResult, request, employeeId);
-            application = reviewResult.application();
-            message = submitResult.message() + "，已自动审批通过";
-        } else {
-            application = employeeBusinessService.getSubmittedApplication(submitResult.applicationId());
-        }
-        return new SubmitLeaveResponse(true, message, application);
+        return new SubmitLeaveResponse(true, submitResult.message(),
+                employeeBusinessService.getSubmittedApplication(submitResult.applicationId()));
     }
 
     @PostMapping("/reimbursement")
@@ -158,18 +147,6 @@ public class WorkflowController {
     }
 
     private void audit(String toolName, EmployeeBusinessService.LeaveApplicationResult result,
-                       SubmitLeaveRequest request, String employeeId) {
-        toolAuditService.record(
-                toolName,
-                "workflow",
-                employeeId,
-                request,
-                result,
-                result.success()
-        );
-    }
-
-    private void audit(String toolName, EmployeeBusinessService.ReviewResult result,
                        SubmitLeaveRequest request, String employeeId) {
         toolAuditService.record(
                 toolName,

@@ -15,7 +15,7 @@ import java.util.Set;
 @Service
 public class AdminUserService {
 
-    private static final Set<String> ROLES = Set.of("EMPLOYEE", "HR", "ADMIN");
+    private static final Set<String> ROLES = Set.of("EMPLOYEE", "HR", "ADMIN", "MANAGER", "DIRECTOR", "FINANCE", "HR_LEAD");
 
     private final EmployeeUserMapper employeeUserMapper;
     private final ToolAuditService toolAuditService;
@@ -49,11 +49,11 @@ public class AdminUserService {
                 : requestedRole.trim().toUpperCase(Locale.ROOT);
         boolean enabled = requestedEnabled == null ? target.isEnabled() : requestedEnabled;
         if (!ROLES.contains(role)) {
-            throw new IllegalArgumentException("角色必须是 EMPLOYEE、HR 或 ADMIN");
+            throw new IllegalArgumentException("不支持的账号角色");
         }
-        if (("EMPLOYEE".equals(role) || "HR".equals(role))
+        if (!"ADMIN".equals(role)
                 && (target.getEmployeeId() == null || target.getEmployeeId().isBlank())) {
-            throw new IllegalArgumentException("EMPLOYEE/HR 账号必须绑定员工编号");
+            throw new IllegalArgumentException("非管理员账号必须绑定员工编号");
         }
         if (actor.userId().equals(target.getUserId())
                 && (!enabled || !"ADMIN".equals(role))) {

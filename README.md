@@ -1,6 +1,9 @@
 # Enterprise AI Agent
 
-面向员工、HR 和管理员的企业 AI 服务台。员工可以查询制度、查看假期余额、办理请假与报销、提交服务工单。HR 可以代办和审批申请，管理员负责账号、知识库和系统集成。
+> [多级审批配置](docs/approval.md) · 上线前请配置直属主管关系和各节点账号。缺少审批人时，申请会停留在待审批状态。
+
+
+面向员工、HR 和管理员的企业 AI 服务台。员工可以查询制度、查看假期余额、办理请假与报销、提交服务工单。HR 可以代办申请并参与长假审批，管理员负责账号、知识库和系统集成。
 
 AI 助手通过 Agent Gateway 处理自然语言请求。制度问题走只读检索，业务操作由网关校验权限。通过助手发起的请假和报销需要用户确认，网关再复核权限并执行获准的工具。
 
@@ -55,7 +58,7 @@ npm run dev
 | 账号 | 角色 | 业务范围与入口 |
 |---|---|---|
 | `zhangsan`、`lisi` | `EMPLOYEE` | 分别绑定张三 `E001` 和李四 `E002`，在 `/people` 查询本人档案、余额和申请，在 `/tickets` 提交服务工单 |
-| `hr_admin` | `HR` | 绑定林静 `E036`，可使用个人服务和工单、查询员工目录、代办业务，在 `/approvals` 审批，在 `/operations` 查看运营指标和 HR 业务域审计 |
+| `hr_admin` | `HR` | 绑定林静 `E036`，可使用个人服务和工单、查询员工目录、代办业务，在 `/approvals` 处理长假考勤节点，在 `/operations` 查看运营指标和 HR 业务域审计 |
 | `admin` | `ADMIN` | 在 `/users` 管理账号和角色，在 `/knowledge` 管理知识库，在 `/integrations` 查看 MCP 集成，在 `/operations` 查看脱敏的全局审计 |
 
 ## 助手如何处理请求
@@ -111,8 +114,8 @@ flowchart LR
 | `GET` | `/api/employees/me/overview`、`/api/employees/{employeeId}/overview` | 查询员工档案、余额和申请 |
 | `GET` | `/api/employees` | HR 按关键词和部门查询员工目录 |
 | `POST` | `/api/workflow/leave`、`/api/workflow/reimbursement` | 提交请假或报销表单 |
-| `GET` | `/api/workflow/applications` | HR 按类型和状态筛选申请 |
-| `POST` | `/api/workflow/{type}/{applicationId}/review` | HR 审批，`type` 为 `leave` 或 `reimbursement` |
+| `GET` | `/api/workflow/applications` | 按审批权限筛选申请 |
+| `POST` | `/api/workflow/{type}/{applicationId}/review` | 当前节点审批人处理，`type` 为 `leave` 或 `reimbursement` |
 | `POST` | `/api/tickets/draft`、`/api/tickets` | 生成服务工单草稿、提交工单 |
 | `GET` | `/api/enterprise/metrics?days=7` | HR 查询运营指标 |
 | `GET` | `/api/audit/tool-calls` | 按角色和业务域查询审计记录 |

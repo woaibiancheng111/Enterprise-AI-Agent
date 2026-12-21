@@ -9,6 +9,8 @@ import com.shixi.business.mapper.LeaveBalanceMapper;
 import com.shixi.business.mapper.ReimbursementApplicationMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 
 import java.time.LocalDate;
 import java.util.concurrent.atomic.AtomicReference;
@@ -31,12 +33,19 @@ class EmployeeBusinessServiceConsistencyTest {
     private final LeaveBalanceMapper leaveBalanceMapper = mock(LeaveBalanceMapper.class);
     private final LeaveApplicationMapper leaveApplicationMapper = mock(LeaveApplicationMapper.class);
     private final ReimbursementApplicationMapper reimbursementApplicationMapper = mock(ReimbursementApplicationMapper.class);
+    private final ApprovalService approvals = mock(ApprovalService.class);
     private final EmployeeBusinessService service = new EmployeeBusinessService(
-            employeeMapper, leaveBalanceMapper, leaveApplicationMapper, reimbursementApplicationMapper);
+            employeeMapper, leaveBalanceMapper, leaveApplicationMapper, reimbursementApplicationMapper, approvals);
 
     @BeforeEach
     void setUp() {
         when(employeeMapper.selectById("E001")).thenReturn(employee());
+    }
+
+    @org.junit.jupiter.api.BeforeEach
+    void singleStageFixture() {
+        when(approvals.terminal(anyString(), anyString(), anyList(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
     }
 
     @Test

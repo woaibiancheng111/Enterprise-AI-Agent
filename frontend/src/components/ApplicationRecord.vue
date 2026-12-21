@@ -12,7 +12,19 @@
         <span>单号 {{ application.applicationId }}</span>
         <span v-if="application.invoiceNumber">发票号 {{ application.invoiceNumber }}</span>
       </div>
-      <div v-if="application.reviewComment || application.reviewedAt" class="review">
+      <div v-if="application.approval.steps.length" class="review">
+        <div class="metadata">
+          <span>审批流程 {{ application.approval.steps[0]?.version }}</span>
+          <span>{{ application.approval.steps.map(step => roles[step.role]).join(' → ') }}</span>
+        </div>
+        <template v-for="step in application.approval.steps" :key="step.ordinal">
+          <p v-if="step.decision">
+            {{ roles[step.role] }} · {{ step.reviewerId }} · {{ step.decision === 'APPROVED' ? '通过' : '驳回' }}
+            {{ step.reviewedAt?.replace('T', ' ').slice(0, 16) }}　{{ step.comment }}
+          </p>
+        </template>
+      </div>
+      <div v-else-if="application.reviewComment || application.reviewedAt" class="review">
         <p v-if="application.reviewComment">审批意见　{{ application.reviewComment }}</p>
         <div class="metadata">
           <span v-if="application.reviewerId">审批人 {{ application.reviewerId }}</span>
@@ -32,9 +44,14 @@ import { computed } from "vue";
 import type { WorkflowApplication, WorkflowApplicationStatus } from "../types/enterprise";
 import { applicationStatuses, applicationSummary } from "../utils/workflow";
 
+const roles: Record<string, string> = {
+  MANAGER: "主管", DIRECTOR: "总监", FINANCE: "财务", HR: "HR 考勤专员", HR_LEAD: "HR 负责人"
+};
 const props = defineProps<{ application: WorkflowApplication; showEmployee?: boolean }>();
 const statusLabel = computed(() => {
   const status = props.application.status;
+  const current = props.application.approval.steps.find(step => !step.decision);
+  if (status === "PENDING" && current) return `待${roles[current.role]}审批`;
   return applicationStatuses[status as WorkflowApplicationStatus] || status;
 });
 </script>

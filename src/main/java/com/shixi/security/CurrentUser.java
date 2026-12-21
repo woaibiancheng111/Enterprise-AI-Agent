@@ -20,6 +20,8 @@ public record CurrentUser(
     public Set<AccessPermission> permissions() {
         return switch (role) {
             case "EMPLOYEE" -> Set.of(AccessPermission.EMPLOYEE_SELF_SERVICE);
+            case "MANAGER", "DIRECTOR", "FINANCE", "HR_LEAD" -> Set.of(
+                    AccessPermission.EMPLOYEE_SELF_SERVICE, AccessPermission.WORKFLOW_MANAGE);
             case "HR" -> Set.of(
                     AccessPermission.EMPLOYEE_SELF_SERVICE,
                     AccessPermission.EMPLOYEE_DIRECTORY_READ,

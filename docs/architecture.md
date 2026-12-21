@@ -1,5 +1,8 @@
 # 企业服务台当前架构
 
+[审批规则与组织关系](approval.md) · 直属主管、部门总监、HR 考勤专员、HR 负责人和财务按节点处理申请。系统管理员没有审批权限。
+
+
 本文只描述当前工作树中的本地实现。项目概览见 [README.md](../README.md)，部署入口见 [deployment.md](../deployment.md)。当前工作树未提供 `deployment.md` 文件，链接保留为部署文档的相对入口。
 
 ## 总体数据流
@@ -37,7 +40,7 @@ flowchart LR
 
 - `EMPLOYEE` 可以使用 AI 助手、制度查询和个人服务。个人服务只读取本人档案、余额和申请记录，并可提交本人请假或报销。
 - `HR` 可以使用员工服务，按员工目录查看档案、余额和记录并代办申请，还可以进入申请审批和运营审计。
-- `ADMIN` 拥有 HR 能力，并额外管理知识库和系统集成。
+- `ADMIN` 管理账号、知识库和系统集成。
 - `/` 是综合办理，`/policy` 是制度查询，`/people` 是个人服务或员工服务，`/approvals`、`/operations`、`/knowledge`、`/integrations` 分别对应审批、审计、知识库和 MCP 管理。
 
 前端 API 集中在 [`frontend/src/services/enterpriseApi.ts`](../frontend/src/services/enterpriseApi.ts)。请求使用 `/api` 前缀和 Bearer JWT。每个浏览器对话生成一个 chatId，后端 [`ConversationIdResolver`](../src/main/java/com/shixi/security/ConversationIdResolver.java) 会将其绑定到当前用户，避免不同用户共享会话记忆。
@@ -68,7 +71,7 @@ flowchart LR
 
 ### 业务表单与审批
 
-`/people` 的表单直接调用 `/api/workflow/leave` 或 `/api/workflow/reimbursement`。`EmployeeBusinessService` 写入请假或报销表并记录工具审计。HR 和管理员在 `/approvals` 调用审批接口，审批更新使用待审批状态条件，避免重复审批。员工目录、个人概览和运营审计分别由 `EmployeeController`、`OperationsMetricsController` 和 `AuditController` 提供。
+`/people` 的表单直接调用 `/api/workflow/leave` 或 `/api/workflow/reimbursement`。`EmployeeBusinessService` 写入请假或报销表并记录工具审计。各节点审批人在 `/approvals` 调用审批接口，审批更新使用待审批状态条件，避免重复审批。员工目录、个人概览和运营审计分别由 `EmployeeController`、`OperationsMetricsController` 和 `AuditController` 提供。
 
 ## RAG、文档与会话存储
 

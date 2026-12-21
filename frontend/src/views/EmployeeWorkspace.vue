@@ -105,7 +105,6 @@
       :key="formType"
       :employee="employee"
       :type="formType"
-      :can-approve="user.permissions.includes('WORKFLOW_MANAGE')"
       @close="formType = null"
       @submitted="onSubmitted"
     />

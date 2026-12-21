@@ -38,7 +38,8 @@ class WorkflowControllerTest {
     private final EmployeeMapper employees = mock(EmployeeMapper.class);
     private final ReimbursementApplicationMapper reimbursements = mock(ReimbursementApplicationMapper.class);
     private final EmployeeBusinessService service = new EmployeeBusinessService(employees,
-            mock(LeaveBalanceMapper.class), mock(LeaveApplicationMapper.class), reimbursements);
+            mock(LeaveBalanceMapper.class), mock(LeaveApplicationMapper.class), reimbursements,
+            new com.shixi.business.service.ApprovalService(mock(com.shixi.business.mapper.ApprovalMapper.class), employees));
     private final ToolAuditService audit = mock(ToolAuditService.class);
     private final Map<String, ReimbursementApplicationEntity> submitted = new HashMap<>();
     private MockMvc mvc;
@@ -60,6 +61,15 @@ class WorkflowControllerTest {
     @AfterEach
     void clearUser() {
         CurrentUserContext.clear();
+    }
+
+    @Test
+    void hrCannotAutoApprove() throws Exception {
+        CurrentUserContext.set(new CurrentUser("U003", "hr", "E002", "HR", "HR"));
+        mvc.perform(post("/workflow/leave").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"autoApprove\":true}"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(employees, reimbursements, audit);
     }
 
     @Test

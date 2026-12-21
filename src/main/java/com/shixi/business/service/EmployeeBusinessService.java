@@ -37,11 +37,14 @@ public class EmployeeBusinessService {
     private final LeaveApplicationMapper leaveApplicationMapper;
     private final ReimbursementApplicationMapper reimbursementApplicationMapper;
 
+    private final ApprovalService approvals;
+
     public EmployeeBusinessService(
             EmployeeMapper employeeMapper,
             LeaveBalanceMapper leaveBalanceMapper,
             LeaveApplicationMapper leaveApplicationMapper,
-            ReimbursementApplicationMapper reimbursementApplicationMapper) {
+            ReimbursementApplicationMapper reimbursementApplicationMapper, ApprovalService approvals) {
+        this.approvals = approvals;
         this.employeeMapper = employeeMapper;
         this.leaveBalanceMapper = leaveBalanceMapper;
         this.leaveApplicationMapper = leaveApplicationMapper;
@@ -155,6 +158,7 @@ public class EmployeeBusinessService {
                 reserveBalance
         );
         leaveApplicationMapper.insert(application);
+        approvals.save(applicationId, ApprovalService.leave(days));
         return new LeaveApplicationResult(true, "申请已提交，请等待审批", applicationId);
     }
 
@@ -218,6 +222,7 @@ public class EmployeeBusinessService {
                 null
         );
         reimbursementApplicationMapper.insert(application);
+        approvals.save(applicationId, ApprovalService.expense(amount));
         return new ReimbursementResult(true, "报销申请已提交，请等待审批", applicationId);
     }
 
@@ -315,6 +320,10 @@ public class EmployeeBusinessService {
         if (!SUPPORTED_LEAVE_TYPES.contains(leaveType) || application.getDays() <= 0) {
             throw new IllegalStateException("请假类型或天数异常，请先核实申请");
         }
+        if (!approvals.terminal(application.getApplicationId(), application.getEmployeeId(),
+                ApprovalService.leave(application.getDays()), normalizedDecision, comment, reviewerId)) {
+            return new ReviewResult(true, "本节点已通过，等待下一节点审批", toWorkflowApplication(application));
+        }
         boolean usesBalance = !"PERSONAL".equals(leaveType);
         boolean alreadyReserved = usesBalance && application.isBalanceReserved();
         boolean keepReserved = usesBalance && "APPROVED".equals(normalizedDecision);
@@ -343,6 +352,10 @@ public class EmployeeBusinessService {
         }
         String normalizedDecision = normalizeDecision(decision);
         applyReview(application.getStatus(), normalizedDecision, comment);
+        if (!approvals.terminal(application.getApplicationId(), application.getEmployeeId(),
+                ApprovalService.expense(application.getAmount()), normalizedDecision, comment, reviewerId)) {
+            return new ReviewResult(true, "本节点已通过，等待下一节点审批", toWorkflowApplication(application));
+        }
         if (reimbursementApplicationMapper.reviewIfPending(application.getApplicationId(), normalizedDecision, reviewerId, comment.trim()) != 1) {
             throw new IllegalStateException("该申请已被其他审批人处理");
         }
@@ -420,7 +433,9 @@ public class EmployeeBusinessService {
                 application.getApplyDate(),
                 application.getReviewerId(),
                 application.getReviewComment(),
-                application.getReviewedAt()
+                application.getReviewedAt(),
+                approvals.progress(application.getApplicationId(), application.getEmployeeId(), application.getStatus(),
+                        ApprovalService.leave(application.getDays()))
         );
     }
 
@@ -443,7 +458,9 @@ public class EmployeeBusinessService {
                 application.getApplyDate(),
                 application.getReviewerId(),
                 application.getReviewComment(),
-                application.getReviewedAt()
+                application.getReviewedAt(),
+                approvals.progress(application.getApplicationId(), application.getEmployeeId(), application.getStatus(),
+                        ApprovalService.expense(application.getAmount()))
         );
     }
 
@@ -470,7 +487,7 @@ public class EmployeeBusinessService {
             LocalDate applyDate,
             String reviewerId,
             String reviewComment,
-            LocalDateTime reviewedAt) {
+            LocalDateTime reviewedAt, ApprovalService.Progress approval) {
     }
 
     public record ReviewResult(boolean success, String message, WorkflowApplication application) {
