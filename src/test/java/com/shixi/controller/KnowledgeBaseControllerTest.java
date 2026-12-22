@@ -36,7 +36,7 @@ class KnowledgeBaseControllerTest {
     }
 
     @Test
-    void uploadAddsDocumentsToVectorStoreAndRefreshesBm25Cache() throws Exception {
+    void uploadStoresRevisionAndUpdatesVectorIndex() throws Exception {
         CurrentUserContext.set(new CurrentUser("U004", "admin", null, "系统管理员", "ADMIN"));
         MockMultipartFile file = new MockMultipartFile(
                 "file",
@@ -45,14 +45,14 @@ class KnowledgeBaseControllerTest {
                 "# 新制度".getBytes(StandardCharsets.UTF_8)
         );
         List<Document> documents = List.of(new Document("请假制度"));
-        when(documentUploadService.parseAndStoreDocument(file)).thenReturn(documents);
+        when(documentUploadService.publish(file, null)).thenReturn(documents);
 
-        ResponseEntity<Map<String, Object>> response = controller.uploadDocument(file);
+        ResponseEntity<Map<String, Object>> response = controller.uploadDocument(file, null);
 
         assertTrue(Boolean.TRUE.equals(response.getBody().get("success")));
         assertEquals("文档上传成功，索引已更新", response.getBody().get("message"));
         verify(vectorStoreConfig).addDocuments(documents);
-        verify(hybridSearchService).clearCache();
+        verify(documentUploadService).publish(file, null);
     }
 
     @Test

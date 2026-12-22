@@ -161,7 +161,17 @@ export async function streamPolicyAnswer(
 
 // ==================== 知识库管理 ====================
 
+export interface DocumentRevision {
+  revision: number;
+  filename: string;
+  audience: "ALL" | "HR" | "FINANCE" | "ADMIN";
+  deleted: boolean;
+  author: string;
+  publishedAt: string;
+}
+
 export interface DocumentListResponse {
+  history: DocumentRevision[];
   success: boolean;
   documents: string[];
   count: number;
@@ -179,9 +189,16 @@ export async function listDocuments(): Promise<DocumentListResponse> {
   return data;
 }
 
-export async function uploadDocument(file: File): Promise<UploadResponse> {
+export async function restoreDocument(version: DocumentRevision): Promise<UploadResponse> {
+  const { data } = await http.post<UploadResponse>("/knowledge/restore/" + version.revision, null,
+    { params: { filename: version.filename } });
+  return data;
+}
+
+export async function uploadDocument(file: File, audience = ""): Promise<UploadResponse> {
   const formData = new FormData();
   formData.append("file", file);
+  if (audience) formData.append("audience", audience);
   const { data } = await http.post<UploadResponse>("/knowledge/upload", formData, {
     headers: { "Content-Type": "multipart/form-data" }
   });

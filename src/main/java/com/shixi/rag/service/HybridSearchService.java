@@ -1,16 +1,18 @@
 package com.shixi.rag.service;
 
 import com.shixi.rag.KnowledgeDocumentLoader;
+import com.shixi.rag.DocumentStorageService;
 import com.shixi.rag.model.HybridSearchConfig;
 import com.shixi.rag.model.SearchResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -25,82 +27,50 @@ public class HybridSearchService {
     private final VectorStore vectorStore;
     private final KnowledgeDocumentLoader documentLoader;
 
-    private final Map<String, List<DocumentContent>> documentCache = new ConcurrentHashMap<>();
-    private volatile Bm25Stats bm25Stats = Bm25Stats.empty();
+    private final Map<DocumentStorageService.Audience, KeywordIndex> indexes =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
-    public HybridSearchService(VectorStore vectorStore, KnowledgeDocumentLoader documentLoader) {
+    public HybridSearchService(@Nullable VectorStore vectorStore, KnowledgeDocumentLoader documentLoader) {
         this.vectorStore = vectorStore;
         this.documentLoader = documentLoader;
     }
 
-    /**
-     * 执行混合检索
-     */
+    public boolean keywordOnly() {
+        return vectorStore == null;
+    }
+
+    public List<String> documentNames() {
+        return keywordIndex().chunks().stream()
+                .map(chunk -> Objects.toString(chunk.document().getMetadata().get(KnowledgeDocumentLoader.METADATA_FILENAME), ""))
+                .filter(name -> !name.isBlank())
+                .distinct()
+                .toList();
+    }
+
     public List<SearchResult> search(String query, HybridSearchConfig config) {
-        long startTime = System.currentTimeMillis();
-
-        String rewrittenQuery = query;
-        if (config.isEnableQueryRewrite()) {
-            rewrittenQuery = rewriteQuery(query);
+        if (query == null || query.isBlank()) return List.of();
+        KeywordIndex snapshot = keywordIndex();
+        if (snapshot.chunks().isEmpty()) return List.of();
+        List<SearchResult> keywordResults = keywordSearch(query, config.getKeywordTopK(), snapshot);
+        List<SearchResult> results;
+        if (keywordOnly()) {
+            // 单路召回保留 BM25 分差，避免用名次倒数压缩强弱匹配的差距。
+            results = keywordResults;
+            if (!results.isEmpty()) {
+                double best = results.getFirst().getScore();
+                results.forEach(hit -> hit.setScore(hit.getScore() / best));
+            }
+        } else {
+            // 旧集合可能仍有示例制度或已移除文件，只允许当前语料中的分块参与回答。
+            List<SearchResult> vectorResults = vectorSearch(query, config.getVectorTopK()).stream()
+                    .filter(hit -> snapshot.authorized().containsKey(hit.getChunkId()))
+                    .map(hit -> SearchResult.fromDocument(snapshot.authorized().get(hit.getChunkId()), hit.getScore(), 0))
+                    .toList();
+            results = rrfFusion(vectorResults, keywordResults, config);
         }
-
-        // 1. 向量检索
-        List<SearchResult> vectorResults = vectorSearch(rewrittenQuery, config.getVectorTopK());
-
-        // 2. BM25 关键词检索
-        List<SearchResult> keywordResults = keywordSearch(rewrittenQuery, config.getKeywordTopK());
-
-        // 3. RRF 融合
-        List<SearchResult> fusedResults = rrfFusion(vectorResults, keywordResults, config);
-
-        // 4. 取前 finalTopK
-        if (fusedResults.size() > config.getFinalTopK()) {
-            fusedResults = fusedResults.subList(0, config.getFinalTopK());
-        }
-
-        long endTime = System.currentTimeMillis();
-        log.info("混合检索完成: query={}, vectorResults={}, keywordResults={}, finalResults={}, time={}ms",
-                query, vectorResults.size(), keywordResults.size(), fusedResults.size(), endTime - startTime);
-
-        return fusedResults;
+        return results.subList(0, Math.min(results.size(), config.getFinalTopK()));
     }
 
-    /**
-     * 简单查询改写
-     * 将用户口语化表达转为规范查询
-     */
-    private String rewriteQuery(String query) {
-        // 简单的查询扩展 - 可以后续接入 LLM 进行更智能的改写
-        List<String> expansions = new ArrayList<>();
-
-        // 添加同义词扩展
-        if (query.contains("请假")) {
-            expansions.add("假期申请");
-            expansions.add("休假制度");
-        }
-        if (query.contains("报销")) {
-            expansions.add("费用报销");
-            expansions.add("差旅报销");
-        }
-        if (query.contains("工资") || query.contains("薪资")) {
-            expansions.add("薪酬福利");
-        }
-        if (query.contains("加班")) {
-            expansions.add("加班制度");
-            expansions.add("调休");
-        }
-
-        if (expansions.isEmpty()) {
-            return query;
-        }
-
-        // 组合原始查询和扩展词
-        return query + " " + String.join(" ", expansions);
-    }
-
-    /**
-     * 向量检索
-     */
     private List<SearchResult> vectorSearch(String query, int topK) {
         SearchRequest searchRequest = SearchRequest.builder()
                 .query(query)
@@ -110,52 +80,30 @@ public class HybridSearchService {
         return convertToSearchResults(documents);
     }
 
-    /**
-     * BM25 关键词检索
-     */
-    private List<SearchResult> keywordSearch(String query, int topK) {
-        try {
-            ensureDocumentCacheLoaded();
-
-            String[] queryTerms = tokenize(query);
-            if (queryTerms.length == 0) {
-                return Collections.emptyList();
-            }
-
-            // 计算 BM25 分数
-            Map<DocumentEntry, Double> scores = new HashMap<>();
-            for (Map.Entry<String, List<DocumentContent>> entry : documentCache.entrySet()) {
-                String documentKey = entry.getKey();
-                for (DocumentContent content : entry.getValue()) {
-                    double score = calculateBM25(content.text(), queryTerms, bm25Stats);
-                    if (score > 0) {
-                        scores.put(new DocumentEntry(documentKey, content.index()), score);
-                    }
-                }
-            }
-
-            // 按分数排序
-            return scores.entrySet().stream()
-                    .sorted(Map.Entry.<DocumentEntry, Double>comparingByValue().reversed())
-                    .limit(topK)
-                    .map(e -> {
-                        DocumentContent content = documentCache.get(e.getKey().fileName())
-                                .get(e.getKey().index());
-                        return SearchResult.builder()
-                                .content(content.text())
-                                .sourceFile(documentFileName(e.getKey().fileName()))
-                                .sourceType(documentSource(e.getKey().fileName()))
-                                .score(e.getValue())
-                                .chunkIndex(e.getKey().index())
-                                .highlight(content.text().substring(0, Math.min(100, content.text().length())))
-                                .build();
-                    })
-                    .collect(Collectors.toList());
-
-        } catch (Exception e) {
-            log.warn("BM25 检索失败", e);
-            return Collections.emptyList();
+    private List<SearchResult> keywordSearch(String query, int topK, KeywordIndex snapshot) {
+        String[] terms = queryTerms(query);
+        if (terms.length == 0) return List.of();
+        BitSet candidates = new BitSet();
+        for (String term : terms) {
+            var offsets = snapshot.postings().get(term);
+            if (offsets != null) offsets.forEach(candidates::set);
         }
+        return candidates.stream().mapToObj(snapshot.chunks()::get)
+                .map(chunk -> new Match(chunk, calculateBM25(chunk.terms(), terms, snapshot.stats())))
+                .filter(match -> match.score() > 0)
+                .sorted(Comparator.comparingDouble(Match::score).reversed())
+                .limit(topK)
+                .map(match -> SearchResult.fromDocument(match.chunk().document(), match.score(), 0))
+                .toList();
+    }
+
+    private static final Pattern COMMON_TERMS = Pattern.compile(
+            "公司|可以|是否|请问|怎么|如何|什么时候|什么|员工|需要|多少|哪些|几个|几天|办理|告诉|一下|规定|制度|说明");
+
+    static String[] queryTerms(String query) {
+        // 先按虚词断开，再生成二元词，避免“公司可以”产生跨词的“司可”。
+        String keywords = COMMON_TERMS.matcher(query).replaceAll(" ");
+        return Arrays.stream(tokenize(keywords)).filter(term -> term.length() > 1).distinct().toArray(String[]::new);
     }
 
     /**
@@ -165,7 +113,7 @@ public class HybridSearchService {
                                          List<SearchResult> keywordResults,
                                          HybridSearchConfig config) {
         Map<String, SearchResult> resultMap = new LinkedHashMap<>();
-        Map<String, Double> rrfScores = new HashMap<>();
+        Map<String, Double> rrfScores = new LinkedHashMap<>();
 
         // 计算向量检索的 RRF 分数
         for (int i = 0; i < vectorResults.size(); i++) {
@@ -225,8 +173,9 @@ public class HybridSearchService {
     /**
      * 简单分词
      */
-    String[] tokenize(String text) {
-        String normalized = text.toLowerCase()
+    static String[] tokenize(String text) {
+        if (text == null) return new String[0];
+        String normalized = text.toLowerCase(Locale.ROOT)
                 .replaceAll("[^\\u4e00-\\u9fa5a-zA-Z0-9\\s]", " ")
                 .trim();
         if (normalized.isBlank()) {
@@ -251,104 +200,98 @@ public class HybridSearchService {
      * 计算 BM25 分数
      */
     double calculateBM25(String document, String[] queryTerms, Bm25Stats stats) {
-        double score = 0;
+        return calculateBM25(analyze(document), queryTerms, stats);
+    }
+
+    private double calculateBM25(Terms document, String[] queryTerms, Bm25Stats stats) {
+        if (document.length() == 0 || stats.totalDocuments() == 0) return 0;
         double k1 = 1.5;
         double b = 0.75;
-
-        String[] documentTerms = tokenize(document);
-        int docLen = documentTerms.length;
-        if (docLen == 0 || stats.totalDocuments() == 0) {
-            return 0;
-        }
-        Map<String, Integer> termFrequency = termFrequency(documentTerms);
-        double docLenNorm = docLen / stats.avgDocLen();
-
+        double lengthPenalty = k1 * (1 - b + b * document.length() / stats.avgDocLen());
+        double score = 0;
         for (String term : queryTerms) {
-            Integer rawTf = termFrequency.get(term);
-            if (rawTf != null && rawTf > 0) {
-                double tf = 1 + Math.log(rawTf);
-                double idf = stats.idf(term);
-                score += tf * idf / (k1 * (1 - b + b * docLenNorm) + tf);
+            int frequency = document.frequencies().getOrDefault(term, 0);
+            if (frequency > 0) {
+                score += stats.idf(term) * frequency * (k1 + 1) / (frequency + lengthPenalty);
             }
         }
         return score;
     }
 
-    private Map<String, Integer> termFrequency(String[] terms) {
+    private Terms analyze(String text) {
+        String[] tokens = tokenize(text);
         Map<String, Integer> frequency = new HashMap<>();
-        for (String term : terms) {
-            if (!term.isBlank()) {
-                frequency.merge(term, 1, Integer::sum);
-            }
+        for (String token : tokens) {
+            frequency.merge(token, 1, Integer::sum);
         }
-        return frequency;
+        return new Terms(tokens.length, Map.copyOf(frequency));
     }
 
-    /**
-     * 确保文档缓存已加载
-     */
-    private void ensureDocumentCacheLoaded() {
-        if (!documentCache.isEmpty()) {
-            return;
-        }
-
-        try {
-            for (KnowledgeDocumentLoader.LoadedKnowledgeDocument loadedDocument : documentLoader.loadAll()) {
-                String cacheKey = loadedDocument.source() + ":" + loadedDocument.filename();
-                List<DocumentContent> contents = new ArrayList<>();
-                for (int index = 0; index < loadedDocument.documents().size(); index++) {
-                    Document document = loadedDocument.documents().get(index);
-                    contents.add(new DocumentContent(document.getText(), index));
-                }
-                documentCache.put(cacheKey, contents);
-            }
-            bm25Stats = buildBm25Stats();
-
-            log.info("BM25 索引加载完成: {} 个文件, {} 个文档块",
-                    documentCache.size(),
-                    documentCache.values().stream().mapToInt(List::size).sum());
-
-        } catch (Exception e) {
-            log.warn("加载 BM25 索引失败", e);
-        }
+    // 文档、词频与语料统计量始终来自同一个快照。重新加载时，在途查询仍可完成。
+    private KeywordIndex keywordIndex() {
+        var audience = DocumentStorageService.reader();
+        long generation = documentLoader.generation();
+        var snapshot = indexes.get(audience);
+        return snapshot != null && snapshot.generation() == generation ? snapshot : loadIndex(audience);
     }
 
-    /**
-     * 清除缓存，强制重新加载
-     */
-    public void clearCache() {
-        documentCache.clear();
-        bm25Stats = Bm25Stats.empty();
-        log.info("BM25 索引缓存已清除");
-    }
-
-    Bm25Stats buildBm25Stats() {
-        List<DocumentContent> documents = documentCache.values().stream()
-                .flatMap(List::stream)
+    private synchronized KeywordIndex loadIndex(DocumentStorageService.Audience audience) {
+        long generation = documentLoader.generation();
+        var cached = indexes.get(audience);
+        if (cached != null && cached.generation() == generation) return cached;
+        Map<String, Chunk> previous = new HashMap<>();
+        if (cached != null) cached.chunks().forEach(c -> previous.put(c.document().getId(), c));
+        List<Chunk> chunks = documentLoader.loadAll().stream()
+                .sorted(Comparator.comparing(KnowledgeDocumentLoader.LoadedKnowledgeDocument::filename))
+                .flatMap(file -> file.documents().stream())
+                .map(document -> {
+                    var old = previous.get(document.getId());
+                    String text = indexText(document);
+                    return new Chunk(document, old != null && text.equals(indexText(old.document()))
+                            ? old.terms() : analyze(text));
+                })
                 .toList();
-        return buildBm25Stats(documents.stream().map(DocumentContent::text).toList());
+        Map<String, Document> authorized = new HashMap<>();
+        Map<String, List<Integer>> postings = new HashMap<>();
+        for (int i = 0; i < chunks.size(); i++) {
+            var chunk = chunks.get(i);
+            authorized.put(chunk.document().getId(), chunk.document());
+            for (String term : chunk.terms().frequencies().keySet()) {
+                postings.computeIfAbsent(term, ignored -> new ArrayList<>()).add(i);
+            }
+        }
+        var snapshot = new KeywordIndex(chunks, statistics(chunks.stream().map(Chunk::terms).toList()),
+                authorized, postings, generation);
+        indexes.put(audience, snapshot);
+        return snapshot;
+    }
+
+    static String indexText(Document document) {
+        String title = Objects.toString(document.getMetadata().get("title"), "");
+        return title + " " + document.getText();
+    }
+
+    public synchronized void clearCache() {
+        indexes.clear();
     }
 
     Bm25Stats buildBm25Stats(List<String> documents) {
-        if (documents.isEmpty()) {
-            return Bm25Stats.empty();
-        }
+        return statistics(documents.stream().map(this::analyze).toList());
+    }
 
+    private Bm25Stats statistics(List<Terms> documents) {
+        if (documents.isEmpty()) return Bm25Stats.empty();
         Map<String, Integer> documentFrequency = new HashMap<>();
-        int totalLength = 0;
-        for (String document : documents) {
-            String[] terms = tokenize(document);
-            totalLength += terms.length;
-            Arrays.stream(terms)
-                    .filter(term -> !term.isBlank())
-                    .collect(Collectors.toSet())
-                    .forEach(term -> documentFrequency.merge(term, 1, Integer::sum));
+        long totalLength = 0;
+        for (Terms document : documents) {
+            totalLength += document.length();
+            document.frequencies().keySet().forEach(term -> documentFrequency.merge(term, 1, Integer::sum));
         }
         double avgDocLen = Math.max(1.0, (double) totalLength / documents.size());
         return new Bm25Stats(documents.size(), avgDocLen, Map.copyOf(documentFrequency));
     }
 
-    private boolean containsChinese(String value) {
+    private static boolean containsChinese(String value) {
         for (int index = 0; index < value.length(); index++) {
             char c = value.charAt(index);
             if (c >= '\u4e00' && c <= '\u9fa5') {
@@ -358,17 +301,11 @@ public class HybridSearchService {
         return false;
     }
 
-    private String documentSource(String documentKey) {
-        int separator = documentKey.indexOf(':');
-        return separator > 0 ? documentKey.substring(0, separator) : "unknown";
-    }
-
-    private String documentFileName(String documentKey) {
-        int separator = documentKey.indexOf(':');
-        return separator >= 0 && separator < documentKey.length() - 1
-                ? documentKey.substring(separator + 1)
-                : documentKey;
-    }
+    private record Terms(int length, Map<String, Integer> frequencies) {}
+    private record Chunk(Document document, Terms terms) {}
+    private record Match(Chunk chunk, double score) {}
+    private record KeywordIndex(List<Chunk> chunks, Bm25Stats stats, Map<String, Document> authorized,
+                                Map<String, List<Integer>> postings, long generation) {}
 
     record Bm25Stats(int totalDocuments, double avgDocLen, Map<String, Integer> documentFrequency) {
         static Bm25Stats empty() {
@@ -380,10 +317,4 @@ public class HybridSearchService {
             return Math.log(1 + (totalDocuments - frequency + 0.5) / (frequency + 0.5));
         }
     }
-
-    // 内部类：文档内容块
-    private record DocumentContent(String text, int index) {}
-
-    // 内部类：文档标识
-    private record DocumentEntry(String fileName, int index) {}
 }

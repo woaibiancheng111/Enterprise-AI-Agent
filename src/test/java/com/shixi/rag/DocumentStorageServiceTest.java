@@ -3,7 +3,6 @@ package com.shixi.rag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.file.Path;
 
@@ -16,8 +15,7 @@ class DocumentStorageServiceTest {
 
     @Test
     void rejectsFilenameContainingPathSegments() {
-        DocumentStorageService service = new DocumentStorageService();
-        ReflectionTestUtils.setField(service, "basePath", tempDirectory.toString());
+        DocumentStorageService service = new DocumentStorageService(null, tempDirectory.toString());
         MockMultipartFile file = new MockMultipartFile(
                 "file",
                 "../policy.md",
@@ -25,6 +23,6 @@ class DocumentStorageServiceTest {
                 "# policy".getBytes()
         );
 
-        assertThrows(IllegalArgumentException.class, () -> service.parseAndStoreDocument(file));
+        assertThrows(IllegalArgumentException.class, () -> service.publish(file, null));
     }
 }

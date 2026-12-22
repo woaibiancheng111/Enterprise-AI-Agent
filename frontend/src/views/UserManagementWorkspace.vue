@@ -9,6 +9,7 @@
         <RefreshCw :size="15" aria-hidden="true" />刷新
       </button>
     </header>
+    <HrSync @applied="refresh" />
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="message" class="success" role="status">{{ message }}</p>
     <section class="surface" :aria-busy="busy">
@@ -41,6 +42,7 @@
 </template>
 
 <script setup lang="ts">
+import HrSync from "../components/HrSync.vue";
 import { onMounted, ref } from "vue";
 import { RefreshCw } from "@lucide/vue";
 import { extractErrorMessage, listUserAccounts, updateUserAccess } from "../services/enterpriseApi";

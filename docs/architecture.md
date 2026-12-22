@@ -1,5 +1,8 @@
 # 企业服务台当前架构
 
+[知识库权限、版本恢复和 HR 档案同步](knowledge-directory.md) · 上传原文及历史保存在 MySQL，定时同步默认关闭。
+
+
 [会话补全、跨实例确认与工单流转](service-workflows.md) · 多实例需共用 MySQL、登录签名密钥和应用时区。
 
 
@@ -80,7 +83,7 @@ flowchart LR
 
 - [`EnterpriseChatConfig`](../src/main/java/com/shixi/rag/EnterpriseChatConfig.java) 创建共享 `ChatClient`，挂载敏感词拦截、日志和文件会话记忆。记忆由 `FileBasedChatMemory` 以 Kryo 文件保存到 `data/chat-memory`。
 - [`EnhancedRagService`](../src/main/java/com/shixi/rag/service/EnhancedRagService.java) 执行一次查询改写、意图识别、混合检索、可选重排和最终 topK 截断。混合检索由 [`HybridSearchService`](../src/main/java/com/shixi/rag/service/HybridSearchService.java) 合并 Qdrant 向量结果和动态 BM25 结果。
-- [`KnowledgeDocumentLoader`](../src/main/java/com/shixi/rag/KnowledgeDocumentLoader.java) 加载 `src/main/resources/documents/*.md` 和 `knowledge.base-path` 下的上传 Markdown。默认上传目录是 `data/documents`。向量索引初始化和重载由 `EnterpriseAppVectorStoreConfig` 负责，上传、删除或重载后同时清理 BM25 缓存。
+- [`KnowledgeDocumentLoader`](../src/main/java/com/shixi/rag/KnowledgeDocumentLoader.java) 按可见范围加载 MySQL 当前版本、旧目录与启用的内置文档。KnowledgeIndexService 负责向量更新，BM25 按可见范围和数据库版本刷新倒排索引。
 - 管理员通过 `/api/knowledge` 上传、删除或重建知识库。当前只接受 Markdown，单文件大小由本地 multipart 配置限制为 10 MB。
 
 ## MCP 注册与工具边界

@@ -44,78 +44,48 @@ public class KnowledgeBaseController {
         result.put("success", true);
         result.put("documents", documents);
         result.put("count", documents.size());
+        result.put("history", documentUploadService.history());
         return ResponseEntity.ok(result);
     }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Map<String, Object>> uploadDocument(
-            @RequestParam("file") MultipartFile file) {
+    public ResponseEntity<Map<String, Object>> uploadDocument(@RequestParam("file") MultipartFile file,
+            @RequestParam(required = false) DocumentStorageService.Audience audience) throws java.io.IOException {
         assertAdmin();
-        log.info("收到文件上传请求: {}, 大小: {} bytes", file.getOriginalFilename(), file.getSize());
-        
-        Map<String, Object> result = new HashMap<>();
+        return indexed(file.getOriginalFilename(), documentUploadService.publish(file, audience));
+    }
+
+    @PostMapping("/restore/{revision}")
+    public ResponseEntity<Map<String, Object>> restore(@PathVariable long revision,
+            @RequestParam String filename) throws java.io.IOException {
+        assertAdmin();
+        return indexed(filename, documentUploadService.restore(filename, revision));
+    }
+
+    private ResponseEntity<Map<String, Object>> indexed(String filename, List<Document> documents) {
+        boolean synced = true;
         try {
-            // 验证文件类型
-            String filename = file.getOriginalFilename();
-            if (filename == null || filename.isBlank()) {
-                result.put("success", false);
-                result.put("message", "文件名不能为空");
-                return ResponseEntity.badRequest().body(result);
-            }
-
-            String extension = getFileExtension(filename).toLowerCase();
-            if (!isSupportedFileType(extension)) {
-                result.put("success", false);
-                result.put("message", "不支持的文件类型: " + extension + "，目前仅支持 MD 格式");
-                return ResponseEntity.badRequest().body(result);
-            }
-
-            // 验证文件大小（最大 10MB）
-            if (file.getSize() > 10 * 1024 * 1024) {
-                result.put("success", false);
-                result.put("message", "文件大小不能超过 10MB");
-                return ResponseEntity.badRequest().body(result);
-            }
-
-            // 上传并解析文档
-            List<Document> documents = documentUploadService.parseAndStoreDocument(file);
             vectorStoreConfig.addDocuments(documents);
-            hybridSearchService.clearCache();
-            
-            result.put("success", true);
-            result.put("message", "文档上传成功，索引已更新");
-            result.put("filename", filename);
-            result.put("chunks", documents.size());
-            
-            log.info("文档 {} 上传成功，解析出 {} 个文档块", filename, documents.size());
-            return ResponseEntity.ok(result);
-            
-        } catch (Exception e) {
-            log.error("文档上传失败", e);
-            result.put("success", false);
-            result.put("message", "上传失败: " + e.getMessage());
-            return ResponseEntity.internalServerError().body(result);
+        } catch (RuntimeException e) {
+            synced = false;
+            log.error("向量更新失败，请重建索引", e);
         }
+        return ResponseEntity.ok(Map.of("success", true, "filename", filename, "chunks", documents.size(),
+                "message", synced ? "文档上传成功，索引已更新" : "文档已保存，向量更新失败，请重建索引"));
     }
 
     @DeleteMapping("/file/{filename}")
-    public ResponseEntity<Map<String, Object>> deleteDocument(@PathVariable String filename) {
+    public ResponseEntity<Map<String, Object>> deleteDocument(@PathVariable String filename) throws java.io.IOException {
         assertAdmin();
-        Map<String, Object> result = new HashMap<>();
+        if (!documentUploadService.deleteDocument(filename)) {
+            return ResponseEntity.ok(Map.of("success", false, "message", "文件不存在"));
+        }
         try {
-            boolean deleted = documentUploadService.deleteDocument(filename);
-            if (deleted) {
-                vectorStoreConfig.deleteDocumentFromVectorStore(filename);
-                hybridSearchService.clearCache();
-            }
-            result.put("success", deleted);
-            result.put("message", deleted ? "删除成功，索引已更新" : "删除失败，文件不存在");
-            return ResponseEntity.ok(result);
-        } catch (Exception e) {
-            log.error("文档删除失败", e);
-            result.put("success", false);
-            result.put("message", "删除失败: " + e.getMessage());
-            return ResponseEntity.internalServerError().body(result);
+            vectorStoreConfig.deleteDocumentFromVectorStore(filename);
+            return ResponseEntity.ok(Map.of("success", true, "message", "删除成功，索引已更新"));
+        } catch (RuntimeException e) {
+            log.error("向量清理失败，请重建索引", e);
+            return ResponseEntity.ok(Map.of("success", true, "message", "文档已停用，向量清理失败，请重建索引"));
         }
     }
 
@@ -135,18 +105,6 @@ public class KnowledgeBaseController {
             result.put("message", "重新加载失败: " + e.getMessage());
             return ResponseEntity.internalServerError().body(result);
         }
-    }
-
-    private String getFileExtension(String filename) {
-        int lastDot = filename.lastIndexOf('.');
-        if (lastDot == -1) {
-            return "";
-        }
-        return filename.substring(lastDot + 1);
-    }
-
-    private boolean isSupportedFileType(String extension) {
-        return extension.equals("md");
     }
 
     private CurrentUser assertAdmin() {

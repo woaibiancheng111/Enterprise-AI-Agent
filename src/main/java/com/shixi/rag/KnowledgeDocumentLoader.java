@@ -1,19 +1,16 @@
 package com.shixi.rag;
 
-import com.shixi.rag.DocumentStorageService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.reader.markdown.MarkdownDocumentReader;
 import org.springframework.ai.reader.markdown.config.MarkdownDocumentReaderConfig;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -35,17 +32,38 @@ public class KnowledgeDocumentLoader {
 
     private final ResourcePatternResolver resourcePatternResolver;
     private final DocumentStorageService documentUploadService;
+    private final boolean includeBundled;
 
     public KnowledgeDocumentLoader(ResourcePatternResolver resourcePatternResolver,
-                                   DocumentStorageService documentUploadService) {
+                                   DocumentStorageService documentUploadService,
+                                   @Value("${knowledge.include-bundled:true}") boolean includeBundled) {
         this.resourcePatternResolver = resourcePatternResolver;
         this.documentUploadService = documentUploadService;
+        this.includeBundled = includeBundled;
+    }
+
+    public long generation() {
+        return documentUploadService.generation();
     }
 
     public List<LoadedKnowledgeDocument> loadAll() {
+        return load(DocumentStorageService.reader());
+    }
+
+    List<LoadedKnowledgeDocument> loadForIndex() {
+        return load(DocumentStorageService.Audience.ADMIN);
+    }
+
+    private List<LoadedKnowledgeDocument> load(DocumentStorageService.Audience audience) {
         List<LoadedKnowledgeDocument> loadedDocuments = new ArrayList<>();
-        loadedDocuments.addAll(loadClasspathDocuments());
-        loadedDocuments.addAll(loadUploadedDocuments());
+        if (includeBundled) {
+            loadedDocuments.addAll(loadClasspathDocuments());
+        }
+        for (var file : documentUploadService.visibleFiles(audience)) {
+            var resource = new ByteArrayResource(file.body());
+            var documents = readMarkdown(resource, file.filename(), UPLOAD_SOURCE);
+            loadedDocuments.add(new LoadedKnowledgeDocument(file.filename(), UPLOAD_SOURCE, documents));
+        }
         return loadedDocuments;
     }
 
@@ -70,29 +88,6 @@ public class KnowledgeDocumentLoader {
             }
         } catch (Exception e) {
             log.warn("加载 classpath 文档失败", e);
-        }
-        return loadedDocuments;
-    }
-
-    private List<LoadedKnowledgeDocument> loadUploadedDocuments() {
-        List<LoadedKnowledgeDocument> loadedDocuments = new ArrayList<>();
-        for (String filename : documentUploadService.listDocumentFiles()) {
-            if (filename == null || !filename.toLowerCase().endsWith(".md")) {
-                continue;
-            }
-
-            try {
-                Path filePath = Paths.get(documentUploadService.getBasePath(), filename);
-                if (!Files.exists(filePath)) {
-                    continue;
-                }
-                Resource resource = new FileSystemResource(filePath.toFile());
-                List<Document> documents = readMarkdown(resource, filename, UPLOAD_SOURCE);
-                loadedDocuments.add(new LoadedKnowledgeDocument(filename, UPLOAD_SOURCE, documents));
-                log.info("上传文档 {} 加载成功，共 {} 个块", filename, documents.size());
-            } catch (Exception e) {
-                log.warn("加载上传文档失败: {}", filename, e);
-            }
         }
         return loadedDocuments;
     }

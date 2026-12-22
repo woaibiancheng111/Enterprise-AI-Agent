@@ -1,5 +1,8 @@
 # Enterprise AI Agent
 
+[知识库权限、版本恢复和 HR 档案同步](docs/knowledge-directory.md) · 上传原文及历史保存在 MySQL，定时同步默认关闭。
+
+
 [会话补全、跨实例确认与工单流转](docs/service-workflows.md) · 多实例需共用 MySQL、登录签名密钥和应用时区。
 
 
@@ -31,7 +34,7 @@ docker compose ps
 
 打开 <http://localhost/> 登录。Nginx 将 `/api` 转发到后端。可通过 <http://localhost/api/enterprise/health> 检查服务状态，接口文档位于 <http://localhost:8123/api/swagger-ui.html>。
 
-停止服务使用 `docker compose down`。MySQL 数据、Qdrant 索引和上传的 Markdown 文件分别保存在三个数据卷中。
+停止服务使用 `docker compose down`。MySQL 数据卷包含上传原文和版本历史，Qdrant 索引和旧版文件目录分别使用独立数据卷。
 
 ### 本地开发
 
@@ -98,7 +101,7 @@ flowchart LR
 
 - 在个人服务页直接提交表单，或在助手中确认申请，两种入口共用员工业务服务。请假按包含首尾日期的自然日计算。事假免扣余额，其他假种在提交时预占余额，驳回后退还。审批仅处理 `PENDING` 状态的申请。
 - 服务工单先生成草稿，用户补齐 `missingFields`，核对 `READY_TO_SUBMIT` 草稿后点击提交。`ticketId` 是幂等键，重复提交同一编号只保留一张工单。
-- 制度问答使用查询改写、Qdrant 向量检索、BM25 关键词检索、RRF 融合和可选重排。内置制度位于 [documents](src/main/resources/documents/)，上传目录默认为 `data/documents/`。管理员可上传、删除 Markdown 文档或重建索引。
+- 制度问答使用查询改写、Qdrant 向量检索、BM25 关键词检索、RRF 融合和可选重排。内置制度位于 [documents](src/main/resources/documents/)，旧版 Markdown 目录默认为 `data/documents/`。管理员可上传、删除 Markdown 文档或重建索引。
 - MCP 注册时间和知识库查询工具。网关策略与业务工具分别校验访问范围，工具决策和执行记录写入 MySQL。
 
 ## 关键 API

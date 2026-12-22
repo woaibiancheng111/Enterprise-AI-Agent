@@ -5,7 +5,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.lang.Nullable;
+import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -13,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
-@Configuration
+@Service
 @Slf4j
 public class KnowledgeIndexService {
 
@@ -26,7 +27,7 @@ public class KnowledgeIndexService {
     private final ConcurrentHashMap<String, List<String>> documentTracking = new ConcurrentHashMap<>();
 
     public KnowledgeIndexService(
-            VectorStore vectorStore,
+            @Nullable VectorStore vectorStore,
             KnowledgeDocumentLoader documentLoader) {
         this.vectorStore = vectorStore;
         this.documentLoader = documentLoader;
@@ -38,10 +39,11 @@ public class KnowledgeIndexService {
     }
 
     public void loadDocuments() {
+        if (vectorStore == null) return;
         reloadLock.lock();
         try {
             List<Document> allDocuments = new ArrayList<>();
-            for (KnowledgeDocumentLoader.LoadedKnowledgeDocument loadedDocument : documentLoader.loadAll()) {
+            for (KnowledgeDocumentLoader.LoadedKnowledgeDocument loadedDocument : documentLoader.loadForIndex()) {
                 String documentKey = documentKey(loadedDocument.source(), loadedDocument.filename());
                 if (documentTracking.containsKey(documentKey)) {
                     continue;
@@ -51,7 +53,7 @@ public class KnowledgeIndexService {
             }
 
             if (!allDocuments.isEmpty()) {
-                deleteManagedDocumentsFromVectorStore();
+                // Stable IDs allow upserts without emptying the collection on another instance's startup.
                 addToVectorStore(allDocuments);
                 log.info("知识库初始化完成，共加载 {} 个文档块", allDocuments.size());
             }
@@ -61,6 +63,16 @@ public class KnowledgeIndexService {
     }
 
     public void addDocuments(List<Document> documents) {
+        reloadLock.lock();
+        try {
+            replaceFile(documents);
+        } finally {
+            reloadLock.unlock();
+        }
+    }
+
+    private void replaceFile(List<Document> documents) {
+        if (vectorStore == null) return;
         List<Document> preparedDocuments = documentLoader.prepareDocuments(documents);
         if (!preparedDocuments.isEmpty()) {
             String filename = KnowledgeDocumentLoader.resolveFilename(preparedDocuments);
@@ -77,11 +89,16 @@ public class KnowledgeIndexService {
     }
 
     public void deleteDocumentFromVectorStore(String filename) {
-        deleteDocumentFromVectorStore("upload", filename);
+        reloadLock.lock();
+        try {
+            deleteDocumentFromVectorStore("upload", filename);
+        } finally {
+            reloadLock.unlock();
+        }
     }
 
     public void deleteDocumentFromVectorStore(String source, String filename) {
-        if (filename == null || filename.isBlank()) {
+        if (vectorStore == null || filename == null || filename.isBlank()) {
             return;
         }
         List<String> documentIds = documentTracking.remove(documentKey(source, filename));
@@ -94,6 +111,7 @@ public class KnowledgeIndexService {
     }
 
     public void clearAndReload() {
+        if (vectorStore == null) return;
         reloadLock.lock();
         try {
             deleteManagedDocumentsFromVectorStore();

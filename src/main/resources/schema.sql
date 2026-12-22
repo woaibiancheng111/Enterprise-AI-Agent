@@ -191,3 +191,35 @@ CREATE TABLE IF NOT EXISTS ticket_events (
   KEY idx_ticket_history (ticket_id, id),
   FOREIGN KEY (ticket_id) REFERENCES service_tickets(ticket_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS knowledge_clock (
+  id INT PRIMARY KEY,
+  generation BIGINT NOT NULL
+) ENGINE=InnoDB;
+INSERT IGNORE INTO knowledge_clock VALUES (1, 0);
+
+CREATE TABLE IF NOT EXISTS knowledge_revisions (
+  revision BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  filename VARCHAR(240) NOT NULL,
+  audience VARCHAR(16) NOT NULL,
+  body MEDIUMBLOB NULL,
+  author VARCHAR(64) NOT NULL,
+  published_at DATETIME NOT NULL,
+  KEY idx_knowledge_file (filename, revision)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS hr_sync_state (
+  id INT PRIMARY KEY,
+  last_version BIGINT NOT NULL
+) ENGINE=InnoDB;
+INSERT IGNORE INTO hr_sync_state VALUES (1, 0);
+
+CREATE TABLE IF NOT EXISTS hr_sync_receipts (
+  batch_version BIGINT PRIMARY KEY,
+  payload_hash CHAR(64) NOT NULL,
+  actor_id VARCHAR(64) NOT NULL,
+  inserted INT NOT NULL,
+  updated INT NOT NULL,
+  unchanged INT NOT NULL,
+  applied_at DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -12,7 +12,13 @@
       </div>
     </header>
 
-    <p class="library-help">索引重建会重新读取内置制度和已上传的 Markdown 文档。上传与删除会立即更新检索索引。</p>
+    <label class="scope">上传可见范围
+      <select v-model="audience" :disabled="busy">
+        <option value="">沿用原范围，新文档全员可见</option>
+        <option v-for="(label, key) in labels" :key="key" :value="key">{{ label }}</option>
+      </select>
+    </label>
+    <p class="library-help">同名上传会生成新版本，管理员可查看所有文档。全员文档也可通过只读工具检索。</p>
     <input ref="fileInput" hidden type="file" accept=".md" multiple @change="onFileSelect" />
     <button class="drop-area" type="button" :class="{ dragging: isDragging }" :disabled="busy"
       @click="fileInput?.click()" @dragover.prevent="isDragging = true" @dragleave.prevent="isDragging = false" @drop.prevent="onDrop">
@@ -26,21 +32,50 @@
       <p v-if="!documents.length && !loading" class="empty-state">还没有上传的 Markdown 文档。</p>
       <article v-for="doc in documents" :key="doc" class="document-row">
         <span class="file-mark"><FileText :size="17" aria-hidden="true" /></span>
-        <span class="doc-name" :title="doc">{{ doc }}</span>
+        <span class="doc-name" :title="doc">{{ doc }}<small>{{ labels[latest.get(doc)?.audience ?? "ALL"] }} · {{ latest.has(doc) ? "版本 " + latest.get(doc)?.revision : "本地文件" }}</small></span>
         <button type="button" class="delete-button" :aria-label="`删除 ${doc}`" :disabled="busy" @click="onDelete(doc)">
           <LoaderCircle v-if="deleting === doc" :size="15" class="spinning" aria-hidden="true" />
           <Trash2 v-else :size="15" aria-hidden="true" />
         </button>
       </article>
     </div>
+    <details v-if="history.length" class="versions">
+      <summary>版本记录与恢复（{{ history.length }}）</summary>
+      <p>删除后保留历史。恢复会创建新版本，取历史和当前可见范围的交集。</p>
+      <div v-for="v in history" :key="v.revision" class="version">
+        <span>{{ v.filename }} · {{ v.deleted ? "已删除" : "版本 " + v.revision }}
+          <small>{{ labels[v.audience] }} · {{ v.author }} · {{ v.publishedAt.replace("T", " ") }}</small>
+        </span>
+        <button v-if="!v.deleted && latest.get(v.filename)?.revision !== v.revision" type="button"
+          :disabled="busy" class="secondary-btn" @click="restore(v)">恢复</button>
+      </div>
+    </details>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { FileText, LoaderCircle, RefreshCw, RotateCcw, Trash2, Upload } from "@lucide/vue";
-import { deleteDocument, extractErrorMessage, listDocuments, reloadKnowledgeBase, uploadDocument } from "../services/enterpriseApi";
+import { type DocumentRevision, restoreDocument, deleteDocument, extractErrorMessage, listDocuments, reloadKnowledgeBase, uploadDocument } from "../services/enterpriseApi";
 
+const audience = ref("");
+const labels = { ALL: "全员", HR: "人力资源", FINANCE: "财务", ADMIN: "仅管理员" };
+const history = ref<DocumentRevision[]>([]);
+const latest = computed(() => new Map(history.value.slice().reverse().map(v => [v.filename, v])));
+async function restore(v: DocumentRevision) {
+  const current = latest.value.get(v.filename)?.audience ?? "ALL";
+  const restored = current === "ALL" ? v.audience : v.audience === "ALL" || v.audience === current ? current : "ADMIN";
+  if (!window.confirm(`恢复 ${v.filename} 的版本 ${v.revision}？恢复后可见范围为${labels[restored]}。`)) return;
+  reloading.value = true;
+  try {
+    const result = await restoreDocument(v);
+    await refreshDocuments(result.message);
+  } catch (error) {
+    showMessage(extractErrorMessage(error), "error");
+  } finally {
+    reloading.value = false;
+  }
+}
 const loading = ref(false);
 const reloading = ref(false);
 const deleting = ref("");
@@ -61,6 +96,7 @@ async function refreshDocuments(feedback = "", type: "success" | "error" = "succ
   try {
     const result = await listDocuments();
     documents.value = result.documents;
+    history.value = result.history || [];
     showMessage(feedback, type);
   } catch (error) {
     showMessage(`${feedback}获取文档列表失败，${extractErrorMessage(error)}`, "error");
@@ -106,9 +142,9 @@ async function uploadFiles(files: File[]): Promise<void> {
     uploadingFile.value = file.name;
     message.value = "";
     try {
-      const result = await uploadDocument(file);
+      const result = await uploadDocument(file, audience.value);
       if (!result.success) throw new Error(result.message || "上传失败");
-      results.push(`${file.name} 已上传，${result.chunks ?? 0} 个片段已加入检索。`);
+      results.push(`${file.name} ${result.message}（${result.chunks ?? 0} 个片段）`);
     } catch (error) {
       results.push(`${file.name} 上传失败，${extractErrorMessage(error)}`);
       failed = true;
@@ -141,7 +177,7 @@ async function onDelete(filename: string): Promise<void> {
   try {
     const result = await deleteDocument(filename);
     if (!result.success) throw new Error(result.message || "删除失败");
-    await refreshDocuments(`${filename} 已删除，检索索引同步更新。`);
+    await refreshDocuments(result.message);
   } catch (error) {
     showMessage(`删除失败，${extractErrorMessage(error)}`, "error");
   } finally {
@@ -181,4 +217,10 @@ async function onDelete(filename: string): Promise<void> {
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 640px) { .library-header { align-items: flex-start; flex-direction: column; } .library-actions { justify-content: flex-start; } }
 @media (prefers-reduced-motion: reduce) { .spinning, .progress-spinner { animation: none; } }
+select { padding: 7px; border-radius: 6px; border: 1px solid #cad5e3; font: inherit; background: white }
+.scope, .version { display: flex; align-items: center; gap: 12px; font-size: 14px; flex-wrap: wrap }
+.versions { margin-top: 18px; font-size: 14px }
+summary { cursor: pointer; font-weight: 600 }
+.version { justify-content: space-between; padding: 12px 0; border-top: 1px solid #e5e9ef; overflow-wrap: anywhere }
+.version small, .doc-name small { display: block; color: var(--muted); font-weight: 400; margin-top: 4px }
 </style>
