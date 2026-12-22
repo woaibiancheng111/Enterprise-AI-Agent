@@ -1,0 +1,17 @@
+spring:
+  sql:
+    init:
+      data-locations: classpath:demo-data.sql
+  autoconfigure:
+    exclude:
+      - com.alibaba.cloud.ai.autoconfigure.dashscope.DashScopeAutoConfiguration
+      - org.springframework.ai.autoconfigure.vectorstore.qdrant.QdrantVectorStoreAutoConfiguration
+      - org.springframework.ai.autoconfigure.chat.client.ChatClientAutoConfiguration
+
+knowledge:
+  include-bundled: true
+
+enterprise:
+  security:
+    jwt:
+      secret: ${random.uuid}

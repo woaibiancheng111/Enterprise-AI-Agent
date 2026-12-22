@@ -36,7 +36,7 @@ public class KnowledgeDocumentLoader {
 
     public KnowledgeDocumentLoader(ResourcePatternResolver resourcePatternResolver,
                                    DocumentStorageService documentUploadService,
-                                   @Value("${knowledge.include-bundled:true}") boolean includeBundled) {
+                                   @Value("${knowledge.include-bundled:false}") boolean includeBundled) {
         this.resourcePatternResolver = resourcePatternResolver;
         this.documentUploadService = documentUploadService;
         this.includeBundled = includeBundled;

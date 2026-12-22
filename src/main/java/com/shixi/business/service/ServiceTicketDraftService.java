@@ -5,6 +5,7 @@ import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -41,8 +42,8 @@ public class ServiceTicketDraftService {
 
     private final ChatClient chatClient;
 
-    public ServiceTicketDraftService(ChatClient.Builder chatClientBuilder) {
-        this.chatClient = chatClientBuilder.build();
+    public ServiceTicketDraftService(@Nullable ChatClient.Builder chatClientBuilder) {
+        this.chatClient = chatClientBuilder == null ? null : chatClientBuilder.build();
     }
 
     /**
@@ -56,6 +57,9 @@ public class ServiceTicketDraftService {
     }
 
     private ExtractedFields extractFields(String message) {
+        if (chatClient == null) {
+            return null;
+        }
         try {
             return chatClient.prompt()
                     .system(DRAFT_PROMPT)

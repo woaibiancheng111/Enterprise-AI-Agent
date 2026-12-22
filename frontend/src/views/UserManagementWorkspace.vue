@@ -3,13 +3,34 @@
     <header class="page-heading">
       <div>
         <h1>账号管理</h1>
-        <p>调整角色或启停账号，修改会立即生效。</p>
+        <p>共 {{ accounts.length }} 个账号，{{ accounts.filter(account => account.enabled).length }} 个已启用。角色与启用状态修改后立即生效。</p>
       </div>
       <button type="button" class="secondary-btn" :disabled="busy" @click="refresh">
         <RefreshCw :size="15" aria-hidden="true" />刷新
       </button>
     </header>
     <HrSync @applied="refresh" />
+    <section class="surface employee-import">
+      <div>
+        <h2>导入员工</h2>
+        <p>使用 UTF-8 CSV 新建员工档案、登录账号和假期余额。每批最多 200 人，遇到重复工号或填写错误时整批取消。</p>
+        <details>
+          <summary>填写说明</summary>
+          <p>必填工号、姓名、部门、入职日期（YYYY-MM-DD）和初始密码（至少 8 个字符，最多 72 字节）。员工使用工号登录，字母会转为大写。</p>
+          <p>角色填“员工”或“HR”，默认员工。四项余额以天为单位，填写非负整数，全部留空表示尚未配置。</p>
+        </details>
+      </div>
+      <div class="import-actions">
+        <button class="secondary-btn" type="button" :disabled="busy" @click="downloadTemplate"><Download :size="15" />下载模板</button>
+        <input ref="picker" hidden type="file" accept=".csv,text/csv" @change="selectFile" />
+        <button class="primary-btn" type="button" :disabled="busy" @click="picker?.click()"><Upload :size="15" />选择 CSV</button>
+      </div>
+      <div v-if="selectedFile" class="import-confirm">
+        <span>{{ selectedFile.name }}</span>
+        <button class="secondary-btn" type="button" :disabled="busy" @click="selectedFile = null">取消</button>
+        <button class="primary-btn" type="button" :disabled="busy" @click="submitImport">{{ busy ? '导入中…' : '确认导入' }}</button>
+      </div>
+    </section>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="message" class="success" role="status">{{ message }}</p>
     <section class="surface" :aria-busy="busy">
@@ -44,8 +65,8 @@
 <script setup lang="ts">
 import HrSync from "../components/HrSync.vue";
 import { onMounted, ref } from "vue";
-import { RefreshCw } from "@lucide/vue";
-import { extractErrorMessage, listUserAccounts, updateUserAccess } from "../services/enterpriseApi";
+import { Download, RefreshCw, Upload } from "@lucide/vue";
+import { employeeImportTemplate, extractErrorMessage, importEmployees, listUserAccounts, updateUserAccess } from "../services/enterpriseApi";
 import type { UserAccount, UserProfile, UserRole } from "../types/enterprise";
 
 const props = defineProps<{ user: UserProfile }>();
@@ -53,8 +74,49 @@ const accounts = ref<UserAccount[]>([]);
 const busy = ref(false);
 const error = ref("");
 const message = ref("");
+const picker = ref<HTMLInputElement | null>(null);
+const selectedFile = ref<File | null>(null);
 
 onMounted(refresh);
+
+async function downloadTemplate() {
+  error.value = "";
+  try {
+    const url = URL.createObjectURL(await employeeImportTemplate());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "员工导入模板.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  } catch (cause) {
+    error.value = extractErrorMessage(cause);
+  }
+}
+
+function selectFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  selectedFile.value = input.files?.[0] ?? null;
+  input.value = "";
+  error.value = "";
+  message.value = "";
+}
+
+async function submitImport() {
+  if (busy.value || !selectedFile.value) return;
+  busy.value = true;
+  error.value = "";
+  message.value = "";
+  try {
+    const count = await importEmployees(selectedFile.value);
+    selectedFile.value = null;
+    message.value = `已导入 ${count} 名员工，可使用工号和初始密码登录。`;
+    accounts.value = await listUserAccounts();
+  } catch (cause) {
+    error.value = extractErrorMessage(cause);
+  } finally {
+    busy.value = false;
+  }
+}
 
 async function refresh() {
   if (busy.value) return;
@@ -100,6 +162,12 @@ async function save(account: UserAccount, access: { role?: UserRole; enabled?: b
 </script>
 
 <style scoped>
+.employee-import { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 20px; margin-bottom: 18px; }
+.employee-import p { margin: 7px 0 0; font-size: 12px; color: var(--muted); line-height: 1.75; }
+.employee-import summary { margin-top: 9px; color: var(--blue); font-size: 12px; cursor: pointer; }
+.import-actions, .import-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.import-confirm { grid-column: 1 / -1; padding-top: 15px; border-top: 1px solid var(--line); }
+.import-confirm span { font-size: 13px; margin-right: auto; overflow-wrap: anywhere; }
 .account { display: grid; grid-template-columns: minmax(0, 1fr) 180px 120px; align-items: center; gap: 14px; padding: 18px 20px; }
 .account + .account { border-top: 1px solid var(--line); }
 .identity { font-size: 14px; overflow-wrap: anywhere; }
@@ -110,6 +178,7 @@ label { display: flex; align-items: center; gap: 9px; color: #53647c; font-size:
 select { padding: 8px 10px; border: 1px solid #d7e0eb; border-radius: 8px; }
 input { width: 16px; height: 16px; margin: 0; accent-color: var(--blue); }
 @media (max-width: 670px) {
+  .employee-import { grid-template-columns: minmax(0, 1fr); padding: 14px; }
   .account { grid-template-columns: 1fr auto; padding: 14px; }
   .identity { grid-column: 1 / -1; }
   .toggle { justify-self: end; }

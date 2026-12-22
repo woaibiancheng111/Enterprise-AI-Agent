@@ -62,7 +62,8 @@ class RoleSeparationTest {
     @Test
     void hrCannotManageSystemUsers() {
         CurrentUserContext.set(new CurrentUser("U003", "hr_admin", "E002", "HR 管理员", "HR"));
-        AdminController controller = new AdminController(mock(AdminUserService.class));
+        AdminController controller = new AdminController(mock(AdminUserService.class),
+                mock(com.shixi.business.service.EmployeeImportService.class));
 
         assertThrows(ForbiddenException.class, controller::users);
     }

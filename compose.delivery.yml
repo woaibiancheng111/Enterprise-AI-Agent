@@ -1,0 +1,5 @@
+# 仅在企业接收端准备好后启用。不要向未配置的通道传入空字符串。
+services:
+  backend:
+    env_file:
+      - .env.delivery

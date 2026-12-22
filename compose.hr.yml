@@ -1,0 +1,13 @@
+# 仅用于业务环境。目录必须存在，容器用户 10001 需有读取和改名权限。
+services:
+  backend:
+    environment:
+      HR_SYNC_ENABLED: "true"
+      HR_SYNC_INBOX: /app/inbox
+      HR_SYNC_INTERVAL_MS: ${HR_SYNC_INTERVAL_MS:-60000}
+    volumes:
+      - type: bind
+        source: ${HR_SYNC_HOST_DIR:?请配置专用 HR 投递目录}
+        target: /app/inbox
+        bind:
+          create_host_path: false

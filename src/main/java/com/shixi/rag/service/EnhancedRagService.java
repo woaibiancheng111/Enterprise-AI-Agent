@@ -4,6 +4,7 @@ import com.shixi.rag.model.HybridSearchConfig;
 import com.shixi.rag.model.SearchResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
@@ -33,13 +34,17 @@ public class EnhancedRagService {
             HybridSearchService hybridSearchService,
             RerankService rerankService,
             QueryRewriter queryRewriter,
-            ChatClient enterpriseChatClient,
+            @Nullable ChatClient enterpriseChatClient,
             HybridSearchConfig defaults) {
         this.hybridSearchService = hybridSearchService;
         this.rerankService = rerankService;
         this.queryRewriter = queryRewriter;
         this.chatClient = enterpriseChatClient;
         this.defaults = defaults;
+    }
+
+    public List<String> documentNames() {
+        return hybridSearchService.documentNames();
     }
 
     public RagResult search(String query) {
@@ -62,7 +67,8 @@ public class EnhancedRagService {
                 .build();
         List<SearchResult> results = hybridSearchService.search(rewrittenQuery, config);
         if (config.isEnableRerank() && !results.isEmpty()) {
-            results = rerankService.rerank(rewrittenQuery, results, requestedTopK);
+            // 同义词只参与召回，精排使用提问原文，避免扩展词的重复匹配盖过用户意图。
+            results = rerankService.rerank(query, results, requestedTopK);
         }
         if (results.size() > requestedTopK) {
             results = results.subList(0, requestedTopK);
@@ -76,21 +82,30 @@ public class EnhancedRagService {
                 .intentType(intentType)
                 .results(results)
                 .retrievalTimeMs(retrievalTimeMs)
-                .searchStrategy(config.isEnableRerank() ? "hybrid+rerank" : "hybrid")
+                .searchStrategy((hybridSearchService.keywordOnly() ? "bm25" : "hybrid")
+                        + (config.isEnableRerank() ? "+rerank" : ""))
                 .build();
     }
 
     public RagAnswer answer(String query, int topK) {
         RagResult retrieval = search(query, topK);
-        String answer = retrieval.getResults().isEmpty() ? NO_EVIDENCE : prompt(retrieval).call().content();
+        String answer = chatClient == null || retrieval.getResults().isEmpty()
+                ? excerpt(retrieval) : prompt(retrieval).call().content();
         return new RagAnswer(answer, retrieval);
     }
 
     public Flux<String> streamAnswer(RagResult retrieval) {
-        if (retrieval.getResults().isEmpty()) {
-            return Flux.just(NO_EVIDENCE);
+        if (chatClient == null || retrieval.getResults().isEmpty()) {
+            return Flux.just(excerpt(retrieval));
         }
         return Flux.defer(() -> prompt(retrieval).stream().content());
+    }
+
+    private String excerpt(RagResult retrieval) {
+        if (retrieval.getResults().isEmpty()) return NO_EVIDENCE;
+        SearchResult first = retrieval.getResults().getFirst();
+        return "**制度原文节选** · " + first.getSourceFile() + " · 片段 " + (first.getChunkIndex() + 1)
+                + "\n\n" + first.getContent();
     }
 
     private ChatClient.ChatClientRequestSpec prompt(RagResult retrieval) {

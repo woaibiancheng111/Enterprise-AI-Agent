@@ -1,163 +1,118 @@
-# Enterprise AI Agent
+# Enterprise AI Agent · 企业 AI 服务台
 
-[OA、财务与消息投递演示](docs/delivery.md) · 在项目根目录运行 `pwsh -NoProfile -File scripts/run-bridge-demo.ps1`，使用本机接收端验证重试与去重。
+员工可以用自然语言查制度、请假和报销，也可以把需要人工处理的事项交给服务台。系统在执行写入前展示草稿，确认时重新检查权限。主管、总监、HR 和财务按制度逐级审批，管理员管理账号、知识库和外部投递。
 
+[快速体验](#快速体验) · [演示审批与投递](#演示审批与投递) · [业务部署](#业务部署) · [架构](#架构) · [开发与验证](#开发与验证)
 
-[知识库权限、版本恢复和 HR 档案同步](docs/knowledge-directory.md) · 上传原文及历史保存在 MySQL，定时同步默认关闭。
+| 想做什么 | 启动方式 | 需要准备 |
+| --- | --- | --- |
+| 体验员工端、审批和工单 | [本机演示](compose.demo.yml) | Docker，无需模型密钥 |
+| 验证 OA、财务和消息重试 | [演示 + 本机接收端](compose.delivery-demo.yml) | Docker，无需企业账号 |
+| 使用自己的员工和制度 | [业务模式](docker-compose.yml) | MySQL 凭据、管理员初始密码、JWT 密钥、DashScope API Key |
 
+## 快速体验
 
-[会话补全、跨实例确认与工单流转](docs/service-workflows.md) · 多实例需共用 MySQL、登录签名密钥和应用时区。
+使用 Docker Desktop 或 Docker Engine 和支持 `--wait` 的 Compose v2 以上版本。以下命令均在仓库根目录执行。首次构建需要联网下载镜像和依赖，宿主机无需安装 Java、Node.js 或 Python。
 
+```sh
+docker compose -f compose.demo.yml up -d --build --wait
+docker compose -f compose.demo.yml port frontend 80
+```
 
-> [多级审批配置](docs/approval.md) · 上线前请配置直属主管关系和各节点账号。缺少审批人时，申请会停留在待审批状态。
+默认打开 [本机演示](http://127.0.0.1:18081/)。如果设置过 `DEMO_PORT`，以第二条命令输出为准。演示使用独立的 MySQL 数据卷、[示例制度](src/main/resources/documents/)和 BM25 检索，只向本机开放前端。**仅使用测试数据**。以下账号密码均为 `123456`，可在登录页手动输入。
 
+| 账号 | 身份 | 可以验证的操作 |
+| --- | --- | --- |
+| `zhangsan` | 员工张三 | 提交申请、查进度、确认工单结果 |
+| `demo_manager` | 张三的直属主管 | 首次审批、驳回并退还预占假期 |
+| `demo_director` | 部门总监 | 大额报销与 3 天以上请假加签 |
+| `demo_finance` | 财务 | 报销终审 |
+| `hr_admin`、`demo_hr_lead` | HR 考勤专员、HR 负责人 | 超过 5 天的请假依次核准。前者还负责服务台工单 |
+| `admin` | 系统管理员 | 管理账号、文档、同步和投递记录 |
 
-面向员工、HR 和管理员的企业 AI 服务台。员工可以查询制度、查看假期余额、办理请假与报销、提交服务工单。HR 可以代办申请并参与长假审批，管理员负责账号、知识库和系统集成。
+### 用一笔报销走完审批
 
-AI 助手通过 Agent Gateway 处理自然语言请求。制度问题走只读检索，业务操作由网关校验权限。通过助手发起的请假和报销需要用户确认，网关再复核权限并执行获准的工具。
+1. 用 `zhangsan` 登录，在 AI 助手中发送“我要报销差旅费”，再在同一会话补充“2500 元”。预览阶段不会创建报销单。
+2. 核对金额，在 10 分钟内点击**确认执行**，记下申请编号。同一令牌只能使用一次。
+3. 依次使用 `demo_manager`、`demo_director`、`demo_finance` 登录，进入**申请审批**处理同一笔报销。前两次通过后仍为待审批，财务通过后才完成。金额恰好 2,000 元时跳过总监节点。
+4. 切回张三，在**个人服务**核对审批记录。也可以试试“我要请假 → 明天 → 两天 → 改成三天 → 年假”，或在**服务工单**提交申请并切换 HR 接单。
 
-## 快速开始
+停止演示并保留数据。再次启动后，演示账号需要重新登录。
 
-### Docker Compose
+```sh
+docker compose -f compose.demo.yml down
+```
 
-安装 Docker Desktop 或 Docker Engine 与 Docker Compose v2，准备好 DashScope API Key。在仓库根目录运行以下 PowerShell 命令。
+## 演示审批与投递
+
+以下模式使用独立项目和数据卷，默认也占用 18081。先停止普通演示，或为本次命令指定空闲的 `DEMO_PORT`。接收端只监听后端网络空间内的回环地址，不会向真实企业平台发送数据。
+
+```sh
+docker compose -f compose.demo.yml -f compose.delivery-demo.yml up -d --build --wait
+docker compose -f compose.demo.yml -f compose.delivery-demo.yml exec -T receiver python check_bridge.py
+docker compose -f compose.demo.yml -f compose.delivery-demo.yml down
+```
+
+第二条命令会在演示库创建并审批一笔 2,500 元报销。接收端在每条事件首次落库后故意返回 503。正常情况下，18 次请求产生 **9 条唯一回执**，其中 OA 4 条、消息 4 条、财务 1 条。停止前可用管理员账号打开**系统集成**核对状态。财务签收只代表收到审批结果，不代表付款。
+
+## 业务部署
+
+业务模式使用 MySQL 8.4、Qdrant 和 DashScope，默认不加载演示员工和内置制度。首次部署请复制 [环境变量模板](.env.example)，已有 `.env` 时只补缺项。
 
 ```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
-notepad .env
 ```
 
-填写 `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`、`JWT_SECRET` 和 `DASHSCOPE_API_KEY`。后端启动时会初始化数据库、加载示例数据并为制度文档建立向量索引。
+填写 `DASHSCOPE_API_KEY`、`JWT_SECRET`、`MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD` 和 `INITIAL_ADMIN_PASSWORD`。使用独立的随机密码和签名密钥。检查配置时使用 `--quiet`，避免打印凭据。
 
-```powershell
+```sh
 docker compose config --quiet
 docker compose up -d --build --wait
 docker compose ps
 ```
 
-打开 <http://localhost/> 登录。Nginx 将 `/api` 转发到后端。可通过 <http://localhost/api/enterprise/health> 检查服务状态，接口文档位于 <http://localhost:8123/api/swagger-ui.html>。
+默认打开 [业务工作台](http://127.0.0.1:18080/)，[就绪探针](http://127.0.0.1:18080/readyz) 应返回 `status=UP`、`demo=false`、`searchMode=hybrid`。空库首次启动会创建 `admin`，重复启动不会重置密码。
 
-停止服务使用 `docker compose down`。MySQL 数据卷包含上传原文和版本历史，Qdrant 索引和旧版文件目录分别使用独立数据卷。
+1. 在**账号管理**导入员工 CSV，分配各审批岗位。通过 HR 同步维护直属主管关系。缺少映射时申请会停在主管节点。
+2. 在**知识库管理**上传 Markdown 并选择可见范围。新文档默认全员可见，敏感内容请先选择受限范围。正文、版本和权限保存在 MySQL。
+3. 按需启用 [HR 文件同步](compose.hr.yml) 或 [企业投递](compose.delivery.yml)。默认关闭，部署前阅读[目录权限、凭据与升级注意事项](docs/deployment.md)。已有数据库务必先备份，并核查旧版演示账号。
 
-### 本地开发
-
-准备 JDK 21、Node.js 22 和 npm。先用 `docker compose up -d --wait mysql qdrant` 启动数据服务。直接运行后端时，在终端或 IDE 中设置以下环境变量。
-
-| 后端环境变量 | 本地配置 |
-|---|---|
-| `DB_USERNAME`、`DB_PASSWORD` | 对应 `.env` 的 `MYSQL_USER` 和 `MYSQL_PASSWORD`，默认用户为 `enterprise` |
-| `DB_URL` | 默认使用本机 `3306` 端口的 `enterprise_ai_agent` 库，自定义端口时请同步修改 JDBC 地址 |
-| `QDRANT_HOST`、`QDRANT_PORT` | 默认 `localhost` 和 `6334`，端口对应 `QDRANT_GRPC_PORT` |
-| `SPRING_AI_DASHSCOPE_API_KEY`、`JWT_SECRET` | 对应 `.env` 的 `DASHSCOPE_API_KEY` 和 `JWT_SECRET` |
-
-在仓库根目录执行 `./mvnw.cmd spring-boot:run`。Linux 和 macOS 使用 `./mvnw spring-boot:run`。在第二个终端启动前端。
-
-```powershell
-Set-Location frontend
-npm ci
-npm run dev
-```
-
-访问 <http://localhost:5173/>。Vite 将 `/api` 代理到 `http://localhost:8123`。完整配置见 [application.yml](src/main/resources/application.yml) 和 [docker-compose.yml](docker-compose.yml)。
-
-## 工作台与示例账号
-
-本地初始化账号来自 [data.sql](src/main/resources/data.sql)，演示密码均为 `123456`。所有登录用户均可访问 AI 助手 `/` 和制度查询 `/policy`。
-
-| 账号 | 角色 | 业务范围与入口 |
-|---|---|---|
-| `zhangsan`、`lisi` | `EMPLOYEE` | 分别绑定张三 `E001` 和李四 `E002`，在 `/people` 查询本人档案、余额和申请，在 `/tickets` 提交服务工单 |
-| `hr_admin` | `HR` | 绑定林静 `E036`，可使用个人服务和工单、查询员工目录、代办业务，在 `/approvals` 处理长假考勤节点，在 `/operations` 查看运营指标和 HR 业务域审计 |
-| `admin` | `ADMIN` | 在 `/users` 管理账号和角色，在 `/knowledge` 管理知识库，在 `/integrations` 查看 MCP 集成，在 `/operations` 查看脱敏的全局审计 |
-
-## 助手如何处理请求
+## 架构
 
 ```mermaid
 flowchart LR
-    U[用户] -->|JWT + 自然语言请求| G[Agent Gateway]
-    G -->|制度咨询| R[混合检索与重排]
-    R --> K[知识回答与引用来源]
-    G -->|业务请求| P[ToolPolicyService]
-    P -->|ALLOW| E[ToolOrchestrationService]
-    P -->|DENY| A[审计记录]
-    P -->|NEED_CONFIRMATION| C[一次性确认令牌]
-    C -->|确认并复核通过| E
-    E --> T[EmployeeServiceTools]
-    T --> B[(MySQL)]
-    E --> A
-    C --> A
+  UI[Vue 3 工作台] --> N[Nginx]
+  N --> API[Spring Boot / Java 21]
+  API --> G[权限与确认网关]
+  G --> B[员工业务与审批]
+  API --> B
+  B --> DB[(MySQL)]
+  API --> R[制度检索]
+  G --> R
+  R --> DB
+  R --> K[BM25 倒排索引]
+  R -. 业务模式 .-> Q[Qdrant 与 DashScope]
+  DB --> W[事件投递任务]
+  W -. 按需启用 .-> E[OA / 财务 / 消息接收端]
 ```
 
-使用 `zhangsan` 登录，在 AI 助手中尝试以下请求。
+| 设计问题 | 实现说明 |
+| --- | --- |
+| 如何防止重复执行，跨实例补齐草稿？ | [确认令牌、会话和工单流转](docs/service-workflows.md) |
+| 审批节点与假期余额如何处理？ | [审批规则与直属关系](docs/approval.md) |
+| 文档恢复如何限制权限，HR 批次如何对账？ | [知识库和员工同步](docs/knowledge-directory.md) |
+| 接收端故障后如何补发，怎样复测检索？ | [投递协议与性能记录](docs/delivery.md) |
 
-| 输入 | 预期结果 |
-|---|---|
-| `请按公司制度说明请假审批流程` | 检索制度文档，命中时返回回答和引用来源 |
-| `查一下我的假期余额` | `ALLOW`，查询张三的可用余额 |
-| `帮我查询李四的假期余额` | `DENY`，执行状态为 `NOT_EXECUTED` |
-| `我想申请交通费报销 80 元` | `NEED_CONFIRMATION`，可在卡片中确认或取消 |
-| `我明天请 1 天年假` | 确认后检查日期、天数、假种和余额，符合条件时创建待审批申请 |
+## 开发与验证
 
-`decision` 表示策略结论，`executionStatus` 表示执行进度。收到 `PENDING_CONFIRMATION` 时，客户端用同一个 `chatId` 和返回的 `confirmationToken` 确认或取消。令牌绑定用户和会话，10 分钟内可用一次，保存在共享 MySQL 中。确认时会复核权限、工具名和目标员工。取消后状态为 `CANCELLED`，执行结束后状态为 `SUCCEEDED` 或 `FAILED`。可通过 `traceId` 关联策略决策、确认和工具调用记录。
+本地开发使用 JDK 21 和 Node.js 22。Windows 使用 `./mvnw.cmd`，Linux 和 macOS 使用 `./mvnw`。
 
-## 申请、工单与知识库
-
-- 在个人服务页直接提交表单，或在助手中确认申请，两种入口共用员工业务服务。请假按包含首尾日期的自然日计算。事假免扣余额，其他假种在提交时预占余额，驳回后退还。审批仅处理 `PENDING` 状态的申请。
-- 服务工单先生成草稿，用户补齐 `missingFields`，核对 `READY_TO_SUBMIT` 草稿后点击提交。`ticketId` 是幂等键，重复提交同一编号只保留一张工单。
-- 制度问答使用查询改写、Qdrant 向量检索、BM25 关键词检索、RRF 融合和可选重排。内置制度位于 [documents](src/main/resources/documents/)，旧版 Markdown 目录默认为 `data/documents/`。管理员可上传、删除 Markdown 文档或重建索引。
-- MCP 注册时间和知识库查询工具。网关策略与业务工具分别校验访问范围，工具决策和执行记录写入 MySQL。
-
-## 关键 API
-
-登录后在受保护的请求中携带 `Authorization: Bearer <token>`。下表路径包含 `/api` 上下文。
-
-| 方法 | 路径 | 用途 |
-|---|---|---|
-| `POST` | `/api/auth/login` | 使用账号密码登录并获取 JWT |
-| `GET` | `/api/auth/me` | 读取当前用户和权限 |
-| `GET` | `/api/gateway/policies` | 查询工具策略 |
-| `POST` | `/api/gateway/tool-chat` | 发送 `message` 和 `chatId`，返回知识回答或工具决策 |
-| `POST` | `/api/gateway/tool-chat/confirm`、`/api/gateway/tool-chat/cancel` | 确认或取消待处理请求 |
-| `GET` | `/api/rag/search` | 按 `query` 检索文档，返回命中片段和检索策略 |
-| `POST` | `/api/rag/chat/stream` | 流式制度问答，按 SSE 返回来源和回答片段 |
-| `GET` | `/api/employees/me/overview`、`/api/employees/{employeeId}/overview` | 查询员工档案、余额和申请 |
-| `GET` | `/api/employees` | HR 按关键词和部门查询员工目录 |
-| `POST` | `/api/workflow/leave`、`/api/workflow/reimbursement` | 提交请假或报销表单 |
-| `GET` | `/api/workflow/applications` | 按审批权限筛选申请 |
-| `POST` | `/api/workflow/{type}/{applicationId}/review` | 当前节点审批人处理，`type` 为 `leave` 或 `reimbursement` |
-| `POST` | `/api/tickets/draft`、`/api/tickets` | 生成服务工单草稿、提交工单 |
-| `GET` | `/api/enterprise/metrics?days=7` | HR 查询运营指标 |
-| `GET` | `/api/audit/tool-calls` | 按角色和业务域查询审计记录 |
-| `GET`、`PATCH` | `/api/admin/users`、`/api/admin/users/{userId}/access` | 查询账号、更新角色或启用状态 |
-| `GET`、`POST`、`DELETE` | `/api/knowledge/**` | 管理文档和知识索引 |
-| `GET` | `/api/mcp/status`、`/api/mcp/tools` | 查询 MCP 状态与工具目录 |
-
-## 技术栈与源码
-
-后端使用 Java 21、Spring Boot 3.5、Spring AI Alibaba、Spring AI MCP、MyBatis-Plus、MySQL 和 Qdrant。前端使用 Vue 3、TypeScript、Vite、Vue Router 和 Axios。
-
-| 目录 | 内容 |
-|---|---|
-| [frontend/src](frontend/src/) | 工作台页面、路由、业务组件、API 和流式事件解析 |
-| [gateway](src/main/java/com/shixi/gateway/) | 意图分类、目标员工解析、工具策略和确认流程 |
-| [tool](src/main/java/com/shixi/tool/) | 业务参数解析、工具编排和执行 |
-| [business](src/main/java/com/shixi/business/) | 员工、审批、工单和审计持久化 |
-| [rag](src/main/java/com/shixi/rag/) | 文档索引、混合检索、重排和回答生成 |
-| [mcp](src/main/java/com/shixi/mcp/) | MCP 服务与工具注册 |
-| [observability](src/main/java/com/shixi/observability/) | 运营指标接口与统计 |
-
-详细数据流和模块说明见 [架构文档](docs/architecture.md)。
-
-## 开发验证
-
-```powershell
-./mvnw.cmd test
-Push-Location frontend
-npm ci
-npm run build
-Pop-Location
+```sh
+./mvnw verify
+npm --prefix frontend ci
+npm --prefix frontend run build
 ```
 
-## License
+真实数据库测试需要**独立空测试库**。配置 `APPROVAL_TEST_JDBC`、`APPROVAL_TEST_USER` 和 `APPROVAL_TEST_PASSWORD` 后再运行 Maven。未设置 JDBC 地址时会跳过相应用例。详见 [CI](.github/workflows/ci.yml) 和 [数据库结构](src/main/resources/schema.sql)。
 
-MIT，见 [LICENSE](LICENSE)。
+[部署与故障排查](docs/deployment.md) · [MIT 许可证](LICENSE)

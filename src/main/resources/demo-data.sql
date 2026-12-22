@@ -1,3 +1,4 @@
+-- 仅供 demo 配置初始化独立的演示数据库。
 INSERT IGNORE INTO employees (employee_id, name, department, job_position, email, phone, join_date) VALUES
 ('E001', '张三', '技术部', '高级工程师', 'zhangsan@company.com', '13800138001', '2020-03-15'),
 ('E002', '李四', '人事部', 'HR专员', 'lisi@company.com', '13800138002', '2021-06-20'),
@@ -87,3 +88,11 @@ JOIN employees AS employee ON employee.employee_id = 'E036' AND employee.name = 
 SET account.employee_id = employee.employee_id, account.display_name = employee.name
 WHERE account.user_id = 'U003' AND account.username = 'hr_admin' AND account.role = 'HR'
   AND account.employee_id = 'E002' AND account.display_name = 'HR 管理员';
+-- 仅适用于隔离演示库。为张三配置审批链，账号使用演示密码。
+INSERT IGNORE INTO employee_users (user_id, username, password_hash, employee_id, display_name, role, enabled, created_at) VALUES
+('DEMO_M', 'demo_manager', SHA2('123456', 256), 'E005', '钱七', 'MANAGER', 1, NOW()),
+('DEMO_D', 'demo_director', SHA2('123456', 256), 'E009', '郑楠', 'DIRECTOR', 1, NOW()),
+('DEMO_F', 'demo_finance', SHA2('123456', 256), 'E003', '王五', 'FINANCE', 1, NOW()),
+('DEMO_H', 'demo_hr_lead', SHA2('123456', 256), 'E012', '褚航', 'HR_LEAD', 1, NOW());
+
+INSERT IGNORE INTO employee_managers (employee_id, manager_id) VALUES ('E001', 'E005');

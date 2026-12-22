@@ -1,12 +1,9 @@
 # 后端构建只需要 Maven 项目和主程序资源。
 **
 !pom.xml
-!src/
-!src/main/
-!src/main/java/
 !src/main/java/**
-!src/main/resources/
 !src/main/resources/application.yml
-!src/main/resources/*.sql
-!src/main/resources/documents/
+!src/main/resources/application-demo.yml
+!src/main/resources/schema.sql
+!src/main/resources/demo-data.sql
 !src/main/resources/documents/*.md

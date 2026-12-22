@@ -7,6 +7,7 @@ import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
 import com.shixi.security.JwtTokenService;
 import com.shixi.security.UnauthorizedException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -15,6 +16,8 @@ import java.util.List;
 
 @Service
 public class AuthService {
+
+    private static final BCryptPasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder();
 
     private final EmployeeUserMapper employeeUserMapper;
     private final JwtTokenService jwtTokenService;
@@ -34,7 +37,7 @@ public class AuthService {
                         .eq(EmployeeUserEntity::getUsername, request.username().trim())
                         .last("LIMIT 1")
         );
-        if (user == null || !user.isEnabled() || !sha256Hex(request.password()).equalsIgnoreCase(user.getPasswordHash())) {
+        if (user == null || !user.isEnabled() || !matchesPassword(request.password(), user.getPasswordHash())) {
             throw new UnauthorizedException("用户名或密码错误");
         }
 
@@ -74,6 +77,21 @@ public class AuthService {
                 user.role(),
                 user.permissions().stream().map(Enum::name).sorted().toList()
         );
+    }
+
+    static String hashNewPassword(String value) {
+        if (value == null || value.isBlank() || value.length() < 8 || value.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException("密码至少 8 个字符且最多 72 字节");
+        }
+        return PASSWORD_ENCODER.encode(value);
+    }
+
+    private boolean matchesPassword(String value, String hash) {
+        if (hash.startsWith("$2")) {
+            return value.getBytes(StandardCharsets.UTF_8).length <= 72 && PASSWORD_ENCODER.matches(value, hash);
+        }
+        // 兼容已有账号与演示数据中的 SHA-256 摘要。
+        return sha256Hex(value).equalsIgnoreCase(hash);
     }
 
     private String sha256Hex(String value) {

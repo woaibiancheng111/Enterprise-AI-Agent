@@ -30,10 +30,10 @@ public class RerankService {
     private final ChatClient chatClient;
 
     public RerankService(
-            ChatClient.Builder chatClientBuilder,
+            @org.springframework.lang.Nullable ChatClient.Builder chatClientBuilder,
             @Value("${enterprise.security.blocked-words:}") List<String> blockedWords) {
         // 和 EnhancedRagService 用同一条链：敏感词拦截排在最前，避免 LLM 重排成为绕过通道。
-        this.chatClient = chatClientBuilder
+        this.chatClient = chatClientBuilder == null ? null : chatClientBuilder
                 .defaultAdvisors(new BlockedWordAdvisor(blockedWords), new SimpleLoggerAdvisor())
                 .build();
     }
@@ -269,6 +269,7 @@ public class RerankService {
      */
     public List<SearchResult> rerankWithLLM(String query, List<SearchResult> candidates, int topN) {
         if (candidates.isEmpty()) return candidates;
+        if (chatClient == null) return rerank(query, candidates, topN);
 
         // 构建提示词
         String prompt = buildRerankPrompt(query, candidates);

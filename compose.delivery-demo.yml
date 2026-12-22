@@ -1,0 +1,31 @@
+# 仅与 compose.demo.yml 组合。接收器共用后端回环网络，不暴露 18770。
+name: enterprise-agent-delivery-demo
+services:
+  backend:
+    environment:
+      BRIDGE_ENDPOINTS_OA_URL: http://127.0.0.1:18770/oa
+      BRIDGE_ENDPOINTS_OA_TOKEN: local-demo-only
+      BRIDGE_ENDPOINTS_FINANCE_URL: http://127.0.0.1:18770/finance
+      BRIDGE_ENDPOINTS_FINANCE_TOKEN: local-demo-only
+      BRIDGE_ENDPOINTS_MESSAGE_URL: http://127.0.0.1:18770/message
+      BRIDGE_ENDPOINTS_MESSAGE_TOKEN: local-demo-only
+      BRIDGE_POLL_MS: 250
+  receiver:
+    image: python:3.14-slim
+    network_mode: service:backend
+    depends_on:
+      backend:
+        condition: service_healthy
+    working_dir: /demo
+    volumes:
+      - ./scripts/bridge_demo.py:/demo/bridge_demo.py:ro
+      - ./scripts/check_bridge.py:/demo/check_bridge.py:ro
+      - receipts:/demo/target
+    command: ["python", "-B", "bridge_demo.py", "--fail-first"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',18770),2).close()"]
+      interval: 3s
+      timeout: 4s
+      retries: 10
+volumes:
+  receipts:

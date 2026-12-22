@@ -26,9 +26,12 @@ public class JwtTokenService {
 
     public JwtTokenService(
             ObjectMapper objectMapper,
-            @Value("${enterprise.security.jwt.secret:enterprise-ai-agent-change-me-in-production}") String secret,
+            @Value("${enterprise.security.jwt.secret}") String secret,
             @Value("${enterprise.security.jwt.ttl-seconds:86400}") long ttlSeconds) {
         this.objectMapper = objectMapper;
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalArgumentException("请配置 JWT_SECRET");
+        }
         this.secret = secret.getBytes(StandardCharsets.UTF_8);
         this.ttlSeconds = ttlSeconds;
     }

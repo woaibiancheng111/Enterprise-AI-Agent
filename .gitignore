@@ -5,6 +5,8 @@ data/
 HELP.md
 .env
 .env.local
+.env.delivery
+/hr-inbox/
 
 ### Maven ###
 .mvn_repo/

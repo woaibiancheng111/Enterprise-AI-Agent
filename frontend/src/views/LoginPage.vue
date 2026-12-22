@@ -4,12 +4,13 @@
       <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
       <div class="login-heading">
         <h1>登录企业服务台</h1>
+        <p v-if="!demo">请使用工号或管理员分配的账号登录。</p>
       </div>
 
       <form class="login-form" @submit.prevent="submitLogin">
         <label class="field">
           <span>账号</span>
-          <input v-model.trim="username" autocomplete="username" placeholder="输入账号" required />
+          <input v-model.trim="username" autocomplete="username" placeholder="输入工号或账号" required />
         </label>
         <label class="field">
           <span>密码</span>
@@ -22,8 +23,8 @@
         </button>
       </form>
 
-      <div class="demo-access">
-        <span>本地演示账号</span>
+      <div v-if="demo" class="demo-access">
+        <span>演示环境 · 选择体验账号</span>
         <div>
           <button type="button" @click="fillDemoUser('zhangsan')">张三</button>
           <button type="button" @click="fillDemoUser('hr_admin')">HR</button>
@@ -41,18 +42,28 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ArrowRight } from "@lucide/vue";
-import { extractErrorMessage, login } from "../services/enterpriseApi";
+import { checkHealth, extractErrorMessage, login } from "../services/enterpriseApi";
 import { setCurrentUser } from "../services/session";
 
 const route = useRoute();
 const router = useRouter();
-const username = ref("zhangsan");
-const password = ref("123456");
+const demo = ref(false);
+const username = ref("");
+const password = ref("");
 const loading = ref(false);
 const error = ref("");
+
+onMounted(async () => {
+  try {
+    const health = await checkHealth();
+    demo.value = health.status === "UP" && health.demo === true;
+  } catch {
+    if (!loading.value) error.value = "暂时无法连接服务，请稍后重试。";
+  }
+});
 
 function fillDemoUser(value: string): void {
   username.value = value;
@@ -101,6 +112,7 @@ async function submitLogin(): Promise<void> {
 .brand-mark span:nth-child(3) { height: 100%; }
 .login-heading { margin: 46px 0 30px; }
 .login-heading h1 { margin: 0 0 10px; font-size: 32px; font-weight: 680; letter-spacing: -.035em; }
+.login-heading p { margin: 0; font-size: 13px; color: var(--muted); }
 .login-form { display: grid; gap: 17px; }
 .field { display: grid; gap: 7px; color: #46566e; font-size: 13px; font-weight: 560; }
 .field input { height: 44px; padding: 0 13px; border: 1px solid #d7dfeb; border-radius: 8px; color: var(--ink); background: #fff; }

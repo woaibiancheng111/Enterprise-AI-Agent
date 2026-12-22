@@ -57,6 +57,18 @@ export async function listUserAccounts(): Promise<UserAccount[]> {
   return data.users;
 }
 
+export async function employeeImportTemplate(): Promise<Blob> {
+  const { data } = await http.get<Blob>("/admin/employees/template", { responseType: "blob" });
+  return data;
+}
+
+export async function importEmployees(file: File): Promise<number> {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await http.post<{ imported: number }>("/admin/employees/import", form);
+  return data.imported;
+}
+
 export async function updateUserAccess(
   userId: string,
   access: { role?: UserRole; enabled?: boolean }
@@ -68,8 +80,10 @@ export async function updateUserAccess(
   return data;
 }
 
-export async function checkHealth(): Promise<{ status: string; service: string }> {
-  const { data } = await http.get<{ status: string; service: string }>("/enterprise/health");
+export async function checkHealth() {
+  const { data } = await http.get<{ status: string; service: string; demo: boolean; searchMode: "bm25" | "hybrid" }>(
+    "/enterprise/health", { timeout: 5000 }
+  );
   return data;
 }
 

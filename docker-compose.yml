@@ -14,7 +14,7 @@ services:
       - --collation-server=utf8mb4_unicode_ci
     ports:
       # 本地调试可暴露 3306；生产环境建议不要对公网开放
-      - "${MYSQL_PORT:-3306}:3306"
+      - "${BIND_ADDRESS:-127.0.0.1}:${MYSQL_PORT:-3306}:3306"
     volumes:
       # 数据库持久化，避免容器删除后数据丢失
       - mysql-data:/var/lib/mysql
@@ -30,8 +30,8 @@ services:
     image: qdrant/qdrant:v1.9.1
     restart: unless-stopped
     ports:
-      - "${QDRANT_HTTP_PORT:-6333}:6333"
-      - "${QDRANT_GRPC_PORT:-6334}:6334"
+      - "${BIND_ADDRESS:-127.0.0.1}:${QDRANT_HTTP_PORT:-6333}:6333"
+      - "${BIND_ADDRESS:-127.0.0.1}:${QDRANT_GRPC_PORT:-6334}:6334"
     volumes:
       - qdrant-data:/qdrant/storage
     healthcheck:
@@ -54,7 +54,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: enterprise-ai-agent-backend:latest
+    image: ${BACKEND_IMAGE:-enterprise-ai-agent-backend:latest}
     restart: unless-stopped
     depends_on:
       mysql:
@@ -65,26 +65,29 @@ services:
       # docker profile 只作为容器运行标识，配置仍主要来自 application.yml 和环境变量
       SPRING_PROFILES_ACTIVE: docker
       # DashScope API Key，必须在 .env 中配置
-      SPRING_AI_DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
-      # 后端连接 compose 内部的 mysql 服务名
-      # characterEncoding 与 application.yml 本地默认保持一致，种子数据和审计内容都是中文
-      DB_URL: jdbc:mysql://mysql:3306/enterprise_ai_agent?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=UTF-8
-      DB_USERNAME: ${MYSQL_USER:-enterprise}
-      DB_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}
+      SPRING_AI_DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:?请设置 DASHSCOPE_API_KEY}
+      # 也可以通过 DB_* 指向已有的服务台业务库。
+      DB_URL: ${DB_URL:-jdbc:mysql://mysql:3306/enterprise_ai_agent?serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=UTF-8}
+      DB_USERNAME: ${DB_USERNAME:-${MYSQL_USER:-enterprise}}
+      DB_PASSWORD: ${DB_PASSWORD:-${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       # JWT 签名密钥，生产环境必须替换为足够长的随机字符串
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
-      # 上传知识库文档的持久化目录
+      # 兼容旧版文件，新上传的正文和历史保存在 MySQL
       KNOWLEDGE_BASE_PATH: /app/data/documents
       # 后端通过 gRPC 连接 compose 内部的 qdrant 服务
       QDRANT_HOST: qdrant
       QDRANT_PORT: 6334
       QDRANT_COLLECTION_NAME: ${QDRANT_COLLECTION_NAME:-enterprise-knowledge}
       TZ: Asia/Shanghai
+      GATEWAY_CONFIRMATION_MAX_PENDING: ${GATEWAY_CONFIRMATION_MAX_PENDING:-1000}
+      GATEWAY_CONFIRMATION_MAX_PER_USER: ${GATEWAY_CONFIRMATION_MAX_PER_USER:-20}
+      TICKETS_REMINDER_DELAY_MS: ${TICKETS_REMINDER_DELAY_MS:-60000}
     ports:
       # 可选暴露后端端口；前端容器会通过内部网络访问后端
-      - "${BACKEND_PORT:-8123}:8123"
+      - "${BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-8123}:8123"
     volumes:
-      - knowledge-data:/app/data/documents
+      - knowledge-data:/app/data/documents:ro
 
   # Vue 前端：Nginx 托管静态页面，并把 /api 代理到后端
   frontend:
@@ -94,19 +97,19 @@ services:
       args:
         # 前端请求统一走同域 /api，避免浏览器跨域问题
         VITE_API_BASE_PATH: /api
-    image: enterprise-ai-agent-frontend:latest
+    image: ${FRONTEND_IMAGE:-enterprise-ai-agent-frontend:latest}
     restart: unless-stopped
     depends_on:
       backend:
         condition: service_healthy
     ports:
       # 对外访问入口，生产环境通常只开放这个端口或接入 443 HTTPS
-      - "${FRONTEND_PORT:-80}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-18080}:80"
 
 volumes:
   # MySQL 数据卷
   mysql-data:
   # Qdrant 向量索引数据卷
   qdrant-data:
-  # 知识库上传文件数据卷
+  # 旧版 Markdown 文件卷
   knowledge-data:

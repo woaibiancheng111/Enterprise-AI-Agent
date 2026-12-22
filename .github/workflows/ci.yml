@@ -9,6 +9,21 @@ on:
 jobs:
   backend:
     name: Backend (Maven)
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: approval_test
+          MYSQL_ROOT_PASSWORD: ci-test-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s --health-timeout=4s --health-retries=30
+    env:
+      APPROVAL_TEST_JDBC: jdbc:mysql://127.0.0.1:3306/approval_test?allowPublicKeyRetrieval=true&useSSL=false
+      APPROVAL_TEST_USER: root
+      APPROVAL_TEST_PASSWORD: ci-test-only
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,8 +33,13 @@ jobs:
           java-version: "21"
           distribution: temurin
           cache: maven
-      - name: Run tests
-        run: ./mvnw -B test
+      - name: Run tests and build executable JAR
+        run: ./mvnw -B -ntp verify
+      - name: Verify application resources
+        run: |
+          jar tf target/enterprise-ai-agent-*.jar > "$RUNNER_TEMP/resources.txt"
+          grep -Fxq BOOT-INF/classes/application-demo.yml "$RUNNER_TEMP/resources.txt"
+          if grep -Fq application-local.yml "$RUNNER_TEMP/resources.txt"; then exit 1; fi
 
   frontend:
     name: Frontend (Vite)
@@ -32,10 +52,36 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
         run: npm ci
       - name: Type-check and build
         run: npm run build
+
+  demo:
+    name: Compose delivery smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: compose.demo.yml:compose.delivery-demo.yml
+      DEMO_PORT: 18081
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start isolated demo and local receiver
+        run: docker compose up -d --build --wait --wait-timeout 240
+      - name: Verify Nginx, backend and demo database
+        run: |
+          curl -fsS http://127.0.0.1:18081/healthz
+          curl -fsS http://127.0.0.1:18081/readyz | jq -e '.status == "UP" and .demo and .searchMode == "bm25"'
+      - name: Verify three approvals and deduplication after lost receipts
+        run: docker compose exec -T receiver python check_bridge.py
+      - name: Inspect services on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 80 backend frontend receiver
+      - name: Stop this job's containers
+        if: always()
+        run: docker compose down
