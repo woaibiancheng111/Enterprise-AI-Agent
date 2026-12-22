@@ -1,5 +1,7 @@
 package com.shixi.business.service;
 
+import com.shixi.integration.OutboundEvents;
+
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.shixi.business.entity.EmployeeEntity;
 import com.shixi.business.entity.LeaveApplicationEntity;
@@ -25,6 +27,7 @@ import java.util.UUID;
 
 @Service
 public class EmployeeBusinessService {
+    private final OutboundEvents events;
 
     private static final Set<String> SUPPORTED_LEAVE_TYPES =
             Set.of("ANNUAL", "SICK", "MARRIAGE", "MATERNITY", "PERSONAL");
@@ -43,7 +46,9 @@ public class EmployeeBusinessService {
             EmployeeMapper employeeMapper,
             LeaveBalanceMapper leaveBalanceMapper,
             LeaveApplicationMapper leaveApplicationMapper,
-            ReimbursementApplicationMapper reimbursementApplicationMapper, ApprovalService approvals) {
+            ReimbursementApplicationMapper reimbursementApplicationMapper, ApprovalService approvals,
+            OutboundEvents events) {
+        this.events = events;
         this.approvals = approvals;
         this.employeeMapper = employeeMapper;
         this.leaveBalanceMapper = leaveBalanceMapper;
@@ -159,6 +164,7 @@ public class EmployeeBusinessService {
         );
         leaveApplicationMapper.insert(application);
         approvals.save(applicationId, ApprovalService.leave(days));
+        events.leave(application, "SUBMITTED");
         return new LeaveApplicationResult(true, "申请已提交，请等待审批", applicationId);
     }
 
@@ -223,6 +229,7 @@ public class EmployeeBusinessService {
         );
         reimbursementApplicationMapper.insert(application);
         approvals.save(applicationId, ApprovalService.expense(amount));
+        events.reimbursement(application, "SUBMITTED");
         return new ReimbursementResult(true, "报销申请已提交，请等待审批", applicationId);
     }
 
@@ -322,6 +329,7 @@ public class EmployeeBusinessService {
         }
         if (!approvals.terminal(application.getApplicationId(), application.getEmployeeId(),
                 ApprovalService.leave(application.getDays()), normalizedDecision, comment, reviewerId)) {
+            events.leave(application, "STEP_APPROVED");
             return new ReviewResult(true, "本节点已通过，等待下一节点审批", toWorkflowApplication(application));
         }
         boolean usesBalance = !"PERSONAL".equals(leaveType);
@@ -341,6 +349,7 @@ public class EmployeeBusinessService {
             }
         }
         application = leaveApplicationMapper.selectById(application.getApplicationId());
+        events.leave(application, normalizedDecision);
         return new ReviewResult(true, "请假申请已" + decisionLabel(normalizedDecision), toWorkflowApplication(application));
     }
 
@@ -354,12 +363,14 @@ public class EmployeeBusinessService {
         applyReview(application.getStatus(), normalizedDecision, comment);
         if (!approvals.terminal(application.getApplicationId(), application.getEmployeeId(),
                 ApprovalService.expense(application.getAmount()), normalizedDecision, comment, reviewerId)) {
+            events.reimbursement(application, "STEP_APPROVED");
             return new ReviewResult(true, "本节点已通过，等待下一节点审批", toWorkflowApplication(application));
         }
         if (reimbursementApplicationMapper.reviewIfPending(application.getApplicationId(), normalizedDecision, reviewerId, comment.trim()) != 1) {
             throw new IllegalStateException("该申请已被其他审批人处理");
         }
         application = reimbursementApplicationMapper.selectById(application.getApplicationId());
+        events.reimbursement(application, normalizedDecision);
         return new ReviewResult(true, "报销申请已" + decisionLabel(normalizedDecision), toWorkflowApplication(application));
     }
 

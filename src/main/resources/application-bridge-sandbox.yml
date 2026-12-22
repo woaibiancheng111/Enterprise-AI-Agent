@@ -1,0 +1,24 @@
+server:
+  address: 127.0.0.1
+spring:
+  datasource:
+    url: ${BRIDGE_TEST_DB_URL}
+    username: root
+    password: ${BRIDGE_TEST_DB_PASSWORD}
+  sql:
+    init:
+      data-locations: optional:classpath:data.sql,optional:classpath:demo-data.sql,file:./docs/approval-demo.sql
+  autoconfigure:
+    exclude:
+      - com.alibaba.cloud.ai.autoconfigure.dashscope.DashScopeAutoConfiguration
+      - org.springframework.ai.autoconfigure.vectorstore.qdrant.QdrantVectorStoreAutoConfiguration
+      - org.springframework.ai.autoconfigure.chat.client.ChatClientAutoConfiguration
+enterprise:
+  security:
+    jwt:
+      secret: ${random.uuid}
+knowledge:
+  base-path: target/sandbox-documents
+  include-bundled: false
+bridge:
+  poll-ms: 250

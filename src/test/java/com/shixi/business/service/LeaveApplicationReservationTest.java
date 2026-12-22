@@ -23,7 +23,8 @@ class LeaveApplicationReservationTest {
     private final LeaveApplicationMapper applications = mock(LeaveApplicationMapper.class);
     private final ApprovalService approvals = mock(ApprovalService.class);
     private final EmployeeBusinessService service = new EmployeeBusinessService(mock(EmployeeMapper.class),
-            balances, applications, mock(ReimbursementApplicationMapper.class), approvals);
+            balances, applications, mock(ReimbursementApplicationMapper.class), approvals,
+            org.mockito.Mockito.mock(com.shixi.integration.OutboundEvents.class));
 
     @org.junit.jupiter.api.BeforeEach
     void singleStageFixture() {

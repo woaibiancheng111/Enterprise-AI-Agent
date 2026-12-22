@@ -22,6 +22,7 @@
       </dl>
     </section>
 
+    <DeliveryStatus />
     <section class="tools-section">
       <header class="section-header"><h2>已注册工具</h2><span>{{ tools.length }} 项</span></header>
       <div v-if="loading && !tools.length" class="empty">正在读取工具注册信息…</div>
@@ -39,6 +40,7 @@
 </template>
 
 <script setup lang="ts">
+import DeliveryStatus from "../components/DeliveryStatus.vue";
 import { onMounted, ref } from "vue";
 import { Blocks, RefreshCw, Wrench } from "@lucide/vue";
 import { extractErrorMessage, getMcpStatus, listMcpTools } from "../services/enterpriseApi";

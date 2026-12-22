@@ -35,7 +35,8 @@ class EmployeeBusinessServiceConsistencyTest {
     private final ReimbursementApplicationMapper reimbursementApplicationMapper = mock(ReimbursementApplicationMapper.class);
     private final ApprovalService approvals = mock(ApprovalService.class);
     private final EmployeeBusinessService service = new EmployeeBusinessService(
-            employeeMapper, leaveBalanceMapper, leaveApplicationMapper, reimbursementApplicationMapper, approvals);
+            employeeMapper, leaveBalanceMapper, leaveApplicationMapper, reimbursementApplicationMapper, approvals,
+            org.mockito.Mockito.mock(com.shixi.integration.OutboundEvents.class));
 
     @BeforeEach
     void setUp() {

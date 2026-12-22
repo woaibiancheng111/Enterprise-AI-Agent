@@ -1,5 +1,8 @@
 # 企业服务台当前架构
 
+[OA、财务与消息投递演示](delivery.md) · 在项目根目录运行 `pwsh -NoProfile -File scripts/run-bridge-demo.ps1`，使用本机接收端验证重试与去重。
+
+
 [知识库权限、版本恢复和 HR 档案同步](knowledge-directory.md) · 上传原文及历史保存在 MySQL，定时同步默认关闭。
 
 

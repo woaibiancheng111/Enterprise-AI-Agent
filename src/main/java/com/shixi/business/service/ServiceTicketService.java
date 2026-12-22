@@ -1,5 +1,7 @@
 package com.shixi.business.service;
 
+import com.shixi.integration.OutboundEvents;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shixi.business.entity.ServiceTicketEntity;
@@ -15,11 +17,13 @@ import java.util.List;
 
 @Service
 public class ServiceTicketService {
+    private final OutboundEvents events;
 
     private final ServiceTicketMapper serviceTicketMapper;
     private final ObjectMapper objectMapper;
 
-    public ServiceTicketService(ServiceTicketMapper serviceTicketMapper, ObjectMapper objectMapper) {
+    public ServiceTicketService(ServiceTicketMapper serviceTicketMapper, ObjectMapper objectMapper, OutboundEvents events) {
+        this.events = events;
         this.serviceTicketMapper = serviceTicketMapper;
         this.objectMapper = objectMapper;
     }
@@ -76,6 +80,7 @@ public class ServiceTicketService {
             return alreadySubmitted(ticket, now);
         }
 
+        events.ticket(entity.getTicketId(), entity.getEmployeeId(), "SUBMITTED");
         ServiceTicketDraft submittedTicket = ticket.withStatus(ServiceTicketDraft.STATUS_SUBMITTED);
         return new SubmitTicketResult(
                 true,

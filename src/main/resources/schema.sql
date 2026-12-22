@@ -223,3 +223,21 @@ CREATE TABLE IF NOT EXISTS hr_sync_receipts (
   unchanged INT NOT NULL,
   applied_at DATETIME NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS delivery_outbox (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  event_id CHAR(36) NOT NULL UNIQUE,
+  channel VARCHAR(16) NOT NULL,
+  reference_id VARCHAR(64) NOT NULL,
+  event_type VARCHAR(48) NOT NULL,
+  payload TEXT NULL,
+  state VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+  attempts INT NOT NULL DEFAULT 0,
+  available_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  lease CHAR(36) NULL,
+  outcome VARCHAR(64) NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  delivered_at DATETIME(3) NULL,
+  KEY idx_delivery_pending(channel,state,available_at),
+  KEY idx_delivery_sequence(channel,reference_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -45,7 +45,8 @@ class TicketWorkflowTest {
                 System.getenv("APPROVAL_TEST_USER"), System.getenv("APPROVAL_TEST_PASSWORD"));
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(ds);
         var db = new JdbcTemplate(ds);
-        service = new TicketWorkflow(db);
+        service = new TicketWorkflow(db,
+            org.mockito.Mockito.mock(com.shixi.integration.OutboundEvents.class));
         try {
             new TransactionTemplate(new DataSourceTransactionManager(ds)).executeWithoutResult(tx -> {
                 tx.setRollbackOnly();

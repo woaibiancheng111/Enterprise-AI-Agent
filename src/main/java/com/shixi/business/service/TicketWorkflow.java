@@ -1,5 +1,7 @@
 package com.shixi.business.service;
 
+import com.shixi.integration.OutboundEvents;
+
 import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
 import com.shixi.security.ForbiddenException;
@@ -16,6 +18,7 @@ import java.util.Set;
 
 @Service
 public class TicketWorkflow {
+    private final OutboundEvents events;
     private final JdbcTemplate db;
     private static final Set<String> GROUPS = Set.of("HR 服务台", "财务服务台", "行政服务台", "IT 服务台", "综合服务台");
     private static final String SELECT = """
@@ -26,7 +29,10 @@ public class TicketWorkflow {
             r.getString(3), r.getString(4), r.getString(5), r.getString(6), r.getString(7),
             r.getString(8), r.getObject(9, LocalDateTime.class), r.getString(10));
 
-    public TicketWorkflow(JdbcTemplate db) { this.db = db; }
+    public TicketWorkflow(JdbcTemplate db, OutboundEvents events) {
+        this.db = db;
+        this.events = events;
+    }
 
     public record Ticket(String id, String employeeId, String employeeName, String title, String description,
                          String priority, String status, String group, LocalDateTime submittedAt, String submittedBy) {}
@@ -148,10 +154,12 @@ public class TicketWorkflow {
                 status, priority, group, ServiceTicketDraftService.detectSla(priority), ticket.id());
         db.update("INSERT INTO ticket_events(ticket_id,event_type,actor_id,note,rating,created_at) VALUES (?,?,?,?,?,?)",
                 ticket.id(), request.action(), user.userId(), note, rating, LocalDateTime.now());
+        events.ticket(ticket.id(), ticket.employeeId(), request.action());
         return view(db.queryForObject(SELECT + " WHERE ticket_id=?", ROW, ticket.id()), user);
     }
 
     @Scheduled(fixedDelayString = "${tickets.reminder-delay-ms:60000}")
+    @Transactional
     public void remind() {
         var now = LocalDateTime.now();
         var waiting = db.query(SELECT + """
@@ -161,13 +169,13 @@ public class TicketWorkflow {
                 """, ROW);
         for (var ticket : waiting) {
             if (due(ticket.submittedAt(), ticket.priority()).isAfter(now)) continue;
-            db.update("""
-                    INSERT INTO ticket_events(ticket_id,event_type,actor_id,note,reminder_key,created_at)
+            int created = db.update("""
+                    INSERT IGNORE INTO ticket_events(ticket_id,event_type,actor_id,note,reminder_key,created_at)
                     SELECT ticket_id,'OVERDUE','SYSTEM','首次响应已超时，请尽快接单',ticket_id,?
                     FROM service_tickets WHERE ticket_id=? AND status='SUBMITTED'
                       AND NOT EXISTS (SELECT 1 FROM ticket_events e WHERE e.ticket_id=? AND event_type='CLAIM')
-                    ON DUPLICATE KEY UPDATE reminder_key=VALUES(reminder_key)
                     """, now, ticket.id(), ticket.id());
+            if (created == 1) events.ticket(ticket.id(), ticket.employeeId(), "OVERDUE");
         }
     }
 }

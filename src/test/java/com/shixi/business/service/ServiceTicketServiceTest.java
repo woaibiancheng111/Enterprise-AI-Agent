@@ -23,7 +23,8 @@ import static org.mockito.Mockito.when;
 class ServiceTicketServiceTest {
 
     private final ServiceTicketMapper mapper = mock(ServiceTicketMapper.class);
-    private final ServiceTicketService service = new ServiceTicketService(mapper, new ObjectMapper());
+    private final ServiceTicketService service = new ServiceTicketService(mapper, new ObjectMapper(),
+            org.mockito.Mockito.mock(com.shixi.integration.OutboundEvents.class));
     private final CurrentUser user = new CurrentUser("U001", "zhangsan", "E001", "张三", "EMPLOYEE");
 
     @Test
