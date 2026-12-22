@@ -100,7 +100,8 @@ public class KnowledgeBaseTools {
                 result.getContent(),
                 result.getHighlight(),
                 result.getScore(),
-                result.getSourceType()
+                result.getSourceType(),
+                result.getChunkIndex()
         );
     }
 
@@ -131,13 +132,15 @@ public class KnowledgeBaseTools {
         private String highlight;
         private double score;
         private String sourceType;
+        private int chunkIndex;
 
-        public DocumentInfo(String sourceFile, String content, String highlight, double score, String sourceType) {
+        public DocumentInfo(String sourceFile, String content, String highlight, double score, String sourceType, int chunkIndex) {
             this.sourceFile = sourceFile;
             this.content = content;
             this.highlight = highlight;
             this.score = score;
             this.sourceType = sourceType;
+            this.chunkIndex = chunkIndex;
         }
     }
 

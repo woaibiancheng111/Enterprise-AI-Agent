@@ -91,6 +91,7 @@ public class QueryRewriter {
         String filtered = filterStopWords(corrected);
 
         // 3. 同义词扩展
+        if (filtered.isBlank()) return corrected.trim();
         String expanded = expandSynonyms(filtered);
 
         // 4. 清理多余空格
@@ -229,12 +230,7 @@ public class QueryRewriter {
         return corrected;
     }
 
-    /**
-     * 去除停用词。
-     *
-     * 已知局限：按空白切分，中文连写的"年假怎么算"整句是一个 token，实际剔不掉任何停用词，
-     * 只对空格分隔的输入生效。要真正生效需要引入中文分词器，当前刻意不引入。
-     */
+    /** 改写阶段只过滤独立词，连续中文由检索层处理。 */
     private String filterStopWords(String query) {
         StringBuilder result = new StringBuilder();
 

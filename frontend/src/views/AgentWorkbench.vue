@@ -11,7 +11,7 @@
       <section class="conversation surface" aria-label="AI 助手对话">
         <div class="conversation-topline">
           <nav class="chat-modes" aria-label="助手功能">
-            <RouterLink :to="{ name: 'assistant' }"><MessageSquareText :size="16" aria-hidden="true" />{{ canUseServices ? '综合办理' : '知识问答' }}</RouterLink>
+            <RouterLink :to="{ name: 'assistant' }"><MessageSquareText :size="16" aria-hidden="true" />{{ canUseServices ? '咨询与办理' : '知识问答' }}</RouterLink>
             <RouterLink :to="{ name: 'policy' }"><BookOpenText :size="16" aria-hidden="true" />查制度</RouterLink>
           </nav>
           <button class="quiet-button" type="button" :disabled="pending" @click="startNewConversation">
@@ -23,8 +23,12 @@
           <div v-if="!messages.length" class="welcome-state">
             <span class="welcome-mark"><Sparkles :size="20" :stroke-width="1.7" aria-hidden="true" /></span>
             <h2>{{ policy ? '想查哪项制度？' : `你好，${user.displayName}` }}</h2>
-            <div class="suggestion-list" aria-label="常见问题">
-              <button v-for="item in suggestions" :key="item.title" type="button" @click="sendMessage(item.question)">
+            <p v-if="documentError" class="inline-error" role="alert">{{ documentError }}</p>
+            <p v-else-if="demo === false && documents?.length === 0" class="library-empty">
+              暂无可检索的文档。<RouterLink v-if="canManageKnowledge" :to="{ name: 'knowledge' }">上传制度文档</RouterLink>
+            </p>
+            <div v-if="suggestions.length" class="suggestion-list" aria-label="快捷操作">
+              <button v-for="item in suggestions" :key="item.title" type="button" @click="item.run()">
                 <component :is="item.icon" :size="17" aria-hidden="true" />
                 <span><strong>{{ item.title }}</strong><small>{{ item.hint }}</small></span>
                 <ArrowUpRight :size="15" aria-hidden="true" />
@@ -56,7 +60,10 @@
                 <span v-else-if="pending && !message.error" class="pending-row" role="status">
                   <LoaderCircle :size="15" class="spinner" aria-hidden="true" /> 正在处理你的问题…
                 </span>
-                <p v-if="message.response?.traceId" class="trace">Trace ID · {{ message.response.traceId }}</p>
+                <p v-if="message.response?.traceId" class="trace">
+                  Trace ID · {{ message.response.traceId }}
+                  <RouterLink v-if="user.permissions.includes('AUDIT_READ')" :to="{ name: 'operations', query: { traceId: message.response.traceId } }">查看调用链</RouterLink>
+                </p>
                 <p v-if="message.error" class="inline-error" role="alert">{{ message.error }}</p>
               </template>
             </div>
@@ -108,8 +115,8 @@
 
 <script setup lang="ts">
 import { isAxiosError } from "axios";
-import { computed, nextTick, onBeforeUnmount, reactive, ref } from "vue";
-import { RouterLink } from "vue-router";
+import { computed, inject, nextTick, onActivated, onBeforeUnmount, reactive, ref, type ComputedRef } from "vue";
+import { RouterLink, useRouter } from "vue-router";
 import {
   ArrowUpRight,
   Bot,
@@ -124,12 +131,14 @@ import {
   ReceiptText,
   RotateCcw,
   Send,
-  Sparkles
+  Sparkles,
+  Upload,
+  UsersRound
 } from "@lucide/vue";
 import GatewayDecisionCard from "../components/GatewayDecisionCard.vue";
 import KnowledgeAnswerCard from "../components/KnowledgeAnswerCard.vue";
 import GatewayPolicies from "../components/GatewayPolicies.vue";
-import { cancelGatewayTool, confirmGatewayTool, extractErrorMessage, requestGatewayTool, streamPolicyAnswer } from "../services/enterpriseApi";
+import { cancelGatewayTool, confirmGatewayTool, extractErrorMessage, listSearchableDocuments, requestGatewayTool, streamPolicyAnswer } from "../services/enterpriseApi";
 import type { GatewayCitation, GatewayToolResponse, UserProfile } from "../types/enterprise";
 
 interface ChatMessage {
@@ -144,21 +153,53 @@ interface ChatMessage {
 const props = defineProps<{ user: UserProfile; policy?: boolean }>();
 const canUseServices = computed(() => props.user.permissions.includes("EMPLOYEE_SELF_SERVICE"));
 const onBehalf = computed(() => props.user.permissions.includes("EMPLOYEE_DIRECTORY_READ"));
-const leavePolicy = { title: "查找请假制度", hint: "审批流程与材料要求", question: "请按公司制度说明请假审批流程", icon: BookOpenText };
-const expenses = { title: "报销规定", hint: "差旅费用与凭证", question: "差旅报销需要哪些材料？", icon: ReceiptText };
-const suggestions = computed(() => props.policy || !canUseServices.value ? [
-  leavePolicy,
-  expenses,
-  { title: "考勤制度", hint: "打卡与补签流程", question: "忘记打卡如何补签？", icon: CalendarDays }
-] : [
-  leavePolicy,
-  onBehalf.value
-    ? { title: "查询员工余额", hint: "查看张三的假期余额", question: "帮我查询张三的假期余额", icon: CalendarDays }
-    : { title: "查询假期余额", hint: "查看当前可用天数", question: "查一下我的假期余额", icon: CalendarDays },
-  onBehalf.value
-    ? { title: "代办交通费报销", hint: "为张三申请 80 元", question: "帮张三申请交通费报销 80 元", icon: ReceiptText }
-    : { title: "交通费报销", hint: "确认后提交 80 元申请", question: "我想申请交通费报销 80 元", icon: ReceiptText }
-]);
+const router = useRouter();
+const demo = inject<ComputedRef<boolean | undefined>>("demo");
+const canManageKnowledge = computed(() => props.user.permissions.includes("KNOWLEDGE_MANAGE"));
+const documents = ref<string[] | null>(null);
+const documentError = ref("");
+
+onActivated(async () => {
+  documentError.value = "";
+  try {
+    documents.value = await listSearchableDocuments();
+  } catch (cause) {
+    documents.value = null;
+    documentError.value = extractErrorMessage(cause);
+  }
+});
+
+const policySuggestions = computed(() => {
+  if (demo?.value) return [
+    { title: "查找请假制度", hint: "不同天数对应的审批人", icon: BookOpenText, run: () => sendMessage("请按公司制度说明请假审批流程") },
+    { title: "报销规定", hint: "加班打车所需凭证", icon: ReceiptText, run: () => sendMessage("工作日加班打车需要什么凭证？") },
+    { title: "考勤制度", hint: "弹性工作制的签到时间", icon: CalendarDays, run: () => sendMessage("弹性工作制的签到时间是什么？") }
+  ];
+  return (documents.value || []).slice(0, 3).map(filename => {
+    const title = filename.replace(/\.md$/i, "");
+    return { title, hint: "查看文档要点", icon: BookOpenText, run: () => sendMessage(`请根据知识库概括《${title}》的主要内容。`) };
+  });
+});
+
+const suggestions = computed(() => {
+  const policies = policySuggestions.value;
+  if (props.policy) return policies;
+  const featured = policies.slice(0, 1);
+  if (canManageKnowledge.value) return [
+    ...featured,
+    { title: "导入员工", hint: "建立账号和假期余额", icon: UsersRound, run: () => router.push({ name: "users" }) },
+    { title: "知识库管理", hint: "上传或更新制度", icon: Upload, run: () => router.push({ name: "knowledge" }) }
+  ];
+  if (!canUseServices.value) return policies;
+  return [
+    ...featured,
+    onBehalf.value
+      ? { title: "查询员工余额", hint: "在目录中选择员工", icon: CalendarDays, run: () => router.push({ name: "people" }) }
+      : { title: "查询假期余额", hint: "查看当前可用天数", icon: CalendarDays, run: () => sendMessage("查一下我的假期余额") },
+    { title: onBehalf.value ? "代办报销" : "申请报销", hint: "填写费用类型和金额", icon: ReceiptText,
+      run: () => router.push({ name: "people", query: { action: "reimbursement" } }) }
+  ];
+});
 const messages = ref<ChatMessage[]>([]);
 const draft = ref("");
 const pending = ref(false);
@@ -251,6 +292,8 @@ async function scrollToBottom(): Promise<void> {
 .quiet-button:disabled { opacity: .5; cursor: wait; }
 .conversation-scroll { min-height: 0; overflow: auto; padding: 25px clamp(17px, 3vw, 38px); scroll-behavior: smooth; }
 .welcome-state { max-width: 630px; margin: 12px auto 0; }
+.library-empty { color: var(--muted); font-size: 13px; }
+.library-empty a { color: var(--blue); }
 .welcome-mark { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid #dce6fa; border-radius: 11px; color: #2b5fbd; background: #f1f5ff; }
 .welcome-state h2 { margin: 20px 0 7px; color: #263851; font-size: 22px; font-weight: 640; letter-spacing: -.025em; }
 .suggestion-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 28px; }
@@ -267,6 +310,7 @@ async function scrollToBottom(): Promise<void> {
 .user-message { display: inline-block; margin: 0; padding: 10px 14px; border: 1px solid #d8e2f4; border-radius: 13px 13px 3px 13px; color: #26436f; background: #eff4fd; font-size: 13px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
 .assistant .message-content { width: 100%; max-width: calc(100% - 39px); }
 .trace { margin: 9px 0 0; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.trace a { display: inline-block; margin-left: 10px; color: var(--blue); font-size: 12px; }
 .inline-error { margin: 9px 0 0; color: var(--danger); font-size: 12px; }
 .pending-row { display: flex; max-width: 760px; align-items: center; gap: 10px; margin: 0 auto; color: #7a889b; font-size: 12px; }
 .spinner { animation: spin 1s linear infinite; }

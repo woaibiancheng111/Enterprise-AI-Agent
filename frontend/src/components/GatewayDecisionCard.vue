@@ -2,9 +2,9 @@
   <article :class="['decision-card', response.executionStatus.toLowerCase()]">
     <header>
       <strong>{{ status }}</strong>
-      <span>{{ response.riskLevel }} · {{ response.decision }}</span>
+      <span>{{ riskLabel(response.riskLevel) }} · {{ decisionLabel(response.decision) }}</span>
     </header>
-    <p v-if="response.reason && !response.content?.includes(response.reason)" class="reason">{{ response.reason }}</p>
+    <p v-if="response.reason && response.executionStatus !== 'NOT_EXECUTED' && !response.content?.includes(response.reason)" class="reason">{{ response.reason }}</p>
     <dl>
       <div><dt>工具</dt><dd>{{ response.toolName || '—' }}</dd></div>
       <div v-if="response.targetEmployeeId || response.targetEmployeeName">
@@ -32,6 +32,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { GatewayToolResponse } from "../types/enterprise";
+import { decisionLabel, riskLabel } from "../utils/audit";
 import KnowledgeAnswerCard from "./KnowledgeAnswerCard.vue";
 
 const props = defineProps<{ response: GatewayToolResponse; busy: boolean }>();
@@ -40,6 +41,7 @@ const invalidConfirmation = computed(() => props.response.confirmationRequired &
 
 const status = computed(() => {
   if (invalidConfirmation.value) return "确认已失效";
+  if (props.response.executionStatus === "NOT_EXECUTED" && props.response.decision === "NEED_CONFIRMATION") return "请补充申请信息";
   if (props.response.decision === "DENY") return "请求已拦截";
   const labels: Record<string, string> = {
     NOT_EXECUTED: "未执行",

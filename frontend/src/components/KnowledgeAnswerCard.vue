@@ -9,9 +9,9 @@
     <article v-for="(source, index) in citations" :key="`${source.sourceFile}-${index}`">
       <header>
         <strong>{{ source.sourceFile }}<template v-if="source.chunkIndex != null"> · 片段 {{ source.chunkIndex + 1 }}</template></strong>
-        <span title="检索相关度">{{ Math.round(Math.min(1, Math.max(0, source.score)) * 100) }}%</span>
+        <span title="相对于本次排名第一的片段">相对相关度 {{ Math.round(Math.min(1, Math.max(0, source.score)) * 100) }}%</span>
       </header>
-      <p>{{ source.highlight || source.content }}</p>
+      <p>{{ source.content || source.highlight }}</p>
     </article>
   </details>
   <p v-else-if="showMissingSources" class="missing">本次回答没有可展示的制度来源。</p>

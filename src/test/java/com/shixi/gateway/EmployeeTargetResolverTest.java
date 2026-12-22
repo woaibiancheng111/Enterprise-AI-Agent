@@ -60,6 +60,13 @@ class EmployeeTargetResolverTest {
     }
 
     @Test
+    void resolvesImportedEmployeeNumberWithoutUsingTheCallersOwnId() {
+        when(employeeBusinessService.findEmployee("OPS-0715")).thenReturn(employee("OPS-0715", "李四"));
+        var result = resolver.resolve(null, "帮我查询工号 ops-0715 的假期余额");
+        assertEquals("OPS-0715", result.employeeId());
+    }
+
+    @Test
     void explicitEmployeeIdAlsoLoadsDisplayName() {
         when(employeeBusinessService.findEmployee("E001")).thenReturn(employee("E001", "张三"));
 

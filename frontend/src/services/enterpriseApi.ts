@@ -109,6 +109,11 @@ export async function listGatewayPolicies(): Promise<GatewayPolicyCard[]> {
   return data;
 }
 
+export async function getAuditTrace(traceId: string, signal: AbortSignal): Promise<GatewayAuditListResponse> {
+  const { data } = await http.get<GatewayAuditListResponse>("/audit/trace", { params: { traceId }, signal });
+  return data;
+}
+
 export async function listToolAuditLogs(filters: {
   domain?: string;
   toolName?: string;
@@ -134,6 +139,11 @@ export async function getMcpStatus(): Promise<McpStatus> {
 export async function listMcpTools(): Promise<McpToolCard[]> {
   const { data } = await http.get<{ success: boolean; tools: McpToolCard[] }>("/mcp/tools");
   return data.tools;
+}
+
+export async function listSearchableDocuments(): Promise<string[]> {
+  const { data } = await http.get<string[]>("/rag/documents");
+  return data;
 }
 
 export async function streamPolicyAnswer(

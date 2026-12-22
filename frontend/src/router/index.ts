@@ -33,7 +33,6 @@ const router = createRouter({
       children: [
         { path: "", name: "assistant", component: AgentWorkbench, meta: { title: "AI 助手" } },
         { path: "policy", name: "policy", component: AgentWorkbench, props: { policy: true }, meta: { title: "制度查询" } },
-        { path: "workspace", name: "business-workspace", component: EmployeeWorkspace },
         { path: "people", name: "people", component: EmployeeWorkspace, meta: { title: "个人服务", permission: "EMPLOYEE_SELF_SERVICE" } },
         { path: "tickets", name: "tickets", component: ServiceTicketWorkspace, meta: { title: "服务工单", permission: "EMPLOYEE_SELF_SERVICE" } },
         { path: "approvals", name: "approvals", component: ApprovalWorkspace, meta: { title: "申请审批", permission: "WORKFLOW_MANAGE" } },
@@ -61,9 +60,6 @@ router.beforeEach(async (to) => {
   }
 
   const permissions = currentUser.value.permissions;
-  if (to.name === "business-workspace") {
-    return { name: permissions.includes("EMPLOYEE_SELF_SERVICE") ? "people" : "operations", query: to.query };
-  }
   if (to.meta.permission && !permissions.includes(to.meta.permission)) {
     return { name: "assistant" };
   }

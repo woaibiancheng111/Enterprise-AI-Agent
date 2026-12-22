@@ -33,6 +33,12 @@ public class RagController {
         this.enhancedRagService = enhancedRagService;
     }
 
+    @GetMapping("/documents")
+    @Operation(summary = "列出当前可检索的知识库文件名")
+    public List<String> documents() {
+        return enhancedRagService.documentNames();
+    }
+
     @GetMapping("/search")
     @Operation(summary = "知识库检索", description = "只执行检索并返回命中片段与检索策略，不调用大模型生成回答")
     public SearchResponse search(

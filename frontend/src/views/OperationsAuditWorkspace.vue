@@ -6,7 +6,7 @@
     </header>
 
     <div v-if="isHr" class="tab-bar" role="tablist" aria-label="运营管理视图">
-      <button role="tab" :aria-selected="activeTab === 'metrics'" @click="activeTab = 'metrics'">运营指标</button>
+      <button role="tab" :aria-selected="activeTab === 'metrics'" @click="showMetrics">运营指标</button>
       <button role="tab" :aria-selected="activeTab === 'audit'" @click="showAudit">工具审计</button>
     </div>
 
@@ -60,6 +60,8 @@
       </section>
     </section>
 
+    <AuditTrace v-else-if="selectedTrace" :trace-id="selectedTrace" @close="closeTrace" />
+
     <section v-else class="audit-view surface" :aria-busy="auditLoading">
       <header class="audit-toolbar">
         <form class="audit-filters" @submit.prevent="loadAudit">
@@ -70,14 +72,18 @@
             </select>
           </label>
           <label class="field"><span>工具名称</span><input v-model.trim="toolName" placeholder="按工具名称筛选" /></label>
-          <label v-if="isHr" class="field"><span>员工工号</span><input v-model.trim="employeeId" placeholder="例如 E001" /></label>
-          <label class="field"><span>Trace ID</span><input v-model.trim="traceId" type="search" placeholder="在本次结果中筛选" /></label>
+          <label v-if="isHr" class="field"><span>员工工号</span><input v-model.trim="employeeId" placeholder="输入员工工号" /></label>
           <label class="field result-limit"><span>记录数量</span>
             <select v-model.number="limit"><option :value="20">20 条</option><option :value="50">50 条</option><option :value="100">100 条</option><option :value="200">200 条</option></select>
           </label>
           <button class="primary-btn" type="submit" :disabled="auditLoading">{{ auditLoading ? '查询中…' : '查询记录' }}</button>
         </form>
-        <p class="audit-count">显示 {{ filteredLogs.length }} / {{ logs.length }} 条审计记录</p>
+        <form class="trace-search" @submit.prevent="openTrace(traceId)">
+          <label for="audit-trace">Trace ID</label>
+          <input id="audit-trace" v-model.trim="traceId" type="search" maxlength="64" placeholder="输入完整 ID，跨域查询调用链" />
+          <button class="link-button" type="submit" :disabled="!traceId">查看调用链</button>
+          <span class="audit-count">{{ logs.length }} 条记录</span>
+        </form>
       </header>
 
       <p v-if="auditError" role="alert" class="error audit-error">{{ auditError }}</p>
@@ -85,17 +91,20 @@
         <table class="audit-table">
           <thead><tr><th>时间</th><th>工具与事件</th><th>操作人</th><th v-if="isHr">目标员工</th><th>结果</th><th>详情</th></tr></thead>
           <tbody>
-            <template v-for="log in filteredLogs" :key="log.id">
+            <template v-for="log in logs" :key="log.id">
               <tr class="audit-record">
                 <td class="time-cell">{{ formatDate(log.createdAt) }}</td>
-                <td class="tool-cell"><strong>{{ log.toolName }}</strong><small>{{ domainLabel(log.domain) }} · {{ log.eventType || '业务调用' }}</small></td>
+                <td class="tool-cell"><strong>{{ log.toolName }}</strong><small>{{ domainLabel(log.domain) }} · {{ eventLabel(log.eventType) }}</small></td>
                 <td><span class="mobile-label">操作人 </span>{{ log.actorId }}</td>
                 <td v-if="isHr"><span class="mobile-label">目标员工 </span>{{ log.targetEmployeeName }} {{ log.targetEmployeeId || '—' }}</td>
                 <td class="result-cell">
                   <span :class="['result-pill', resultTone(log)]">{{ resultLabel(log) }}</span>
-                  <small v-if="log.gatewayDecision">{{ log.gatewayDecision }} · {{ log.riskLevel }}</small>
+                  <small v-if="log.gatewayDecision">{{ decisionLabel(log.gatewayDecision) }}<template v-if="log.riskLevel"> · {{ riskLabel(log.riskLevel) }}</template></small>
                 </td>
-                <td class="details-cell"><button class="link-button" type="button" :aria-expanded="expandedLogId === log.id" @click="toggleDetails(log.id)">{{ expandedLogId === log.id ? '收起' : '查看' }}</button></td>
+                <td class="details-cell">
+                  <button v-if="log.traceId" type="button" class="link-button" @click="openTrace(log.traceId)">调用链</button>
+                  <button class="link-button" type="button" :aria-expanded="expandedLogId === log.id" @click="toggleDetails(log.id)">{{ expandedLogId === log.id ? '收起' : '查看' }}</button>
+                </td>
               </tr>
               <tr v-if="expandedLogId === log.id" class="details-row"><td :colspan="isHr ? 6 : 5">
                 <div class="decision-details">
@@ -106,7 +115,7 @@
                 <div class="log-details"><section><h3>输入</h3><pre>{{ prettyJson(log.inputJson) }}</pre></section><section><h3>返回结果</h3><pre>{{ prettyJson(log.resultSummary) }}</pre></section></div>
               </td></tr>
             </template>
-            <tr v-if="!filteredLogs.length"><td :colspan="isHr ? 6 : 5" class="empty-state">{{ auditLoading ? '正在加载审计记录…' : '没有符合条件的记录' }}</td></tr>
+            <tr v-if="!logs.length"><td :colspan="isHr ? 6 : 5" class="empty-state">{{ auditLoading ? '正在加载审计记录…' : '没有符合条件的记录' }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -115,7 +124,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { decisionLabel, eventLabel, resultLabel, resultTone, riskLabel, prettyJson } from "../utils/audit";
+import AuditTrace from "../components/AuditTrace.vue";
 import {
   ClipboardCheck,
   Headset,
@@ -131,7 +143,10 @@ const isHr = computed(() => props.user.role === "HR");
 const hrDomains = ["agent-gateway", "employee-service", "workflow"];
 const domains = computed(() => isHr.value ? hrDomains : [...hrDomains, "system-admin", "ticket", "knowledge-base", "time"]);
 
-const activeTab = ref<"metrics" | "audit">(isHr.value ? "metrics" : "audit");
+const route = useRoute();
+const router = useRouter();
+const selectedTrace = computed(() => typeof route.query.traceId === 'string' ? route.query.traceId.trim() : '');
+const activeTab = computed(() => isHr.value && !selectedTrace.value && route.query.tab !== 'audit' ? 'metrics' : 'audit');
 const metrics = ref<OperationsMetricsResponse | null>(null);
 const metricsLoading = ref(false);
 const metricsError = ref("");
@@ -139,10 +154,6 @@ const days = ref(7);
 const logs = ref<GatewayAuditLog[]>([]);
 const traceId = ref("");
 const domain = ref(isHr.value ? "agent-gateway" : "");
-const filteredLogs = computed(() => {
-  const query = traceId.value.toLowerCase();
-  return query ? logs.value.filter(log => log.traceId?.toLowerCase().includes(query)) : logs.value;
-});
 const auditLoading = ref(false);
 const auditError = ref("");
 const toolName = ref("");
@@ -151,7 +162,11 @@ const limit = ref(50);
 const expandedLogId = ref<number | null>(null);
 const maxToolCalls = computed(() => Math.max(1, ...(metrics.value?.topTools.map(tool => tool.total) || [])));
 
-onMounted(() => isHr.value ? loadMetrics() : loadAudit());
+watch([activeTab, selectedTrace], ([tab, trace]) => {
+  if (trace) return;
+  if (tab === 'metrics') void loadMetrics();
+  else void loadAudit();
+}, { immediate: true });
 
 async function loadMetrics(): Promise<void> {
   if (!isHr.value || metricsLoading.value) return;
@@ -168,8 +183,19 @@ async function loadMetrics(): Promise<void> {
 }
 
 function showAudit(): void {
-  activeTab.value = "audit";
-  void loadAudit();
+  void router.push({ name: 'operations', query: { tab: 'audit' } });
+}
+
+function showMetrics(): void {
+  void router.push({ name: 'operations' });
+}
+
+function openTrace(id: string): void {
+  if (id) void router.push({ name: 'operations', query: { traceId: id } });
+}
+
+function closeTrace(): void {
+  void router.replace({ name: 'operations', query: { tab: 'audit' } });
 }
 
 async function loadAudit(): Promise<void> {
@@ -216,30 +242,9 @@ function domainLabel(domain: string): string {
   return labels[domain] || domain || "其他";
 }
 
-function resultLabel(log: GatewayAuditLog): string {
-  if (log.executionStatus === "CANCELLED") return "已取消";
-  if (log.executionStatus === "PENDING_CONFIRMATION") return "待确认";
-  if (log.gatewayDecision === "DENY") return "已拦截";
-  return log.success ? "成功" : "失败";
-}
-
-function resultTone(log: GatewayAuditLog): string {
-  if (log.executionStatus === "CANCELLED" || log.executionStatus === "PENDING_CONFIRMATION") return "result-neutral";
-  return log.success ? "result-success" : "result-failed";
-}
-
 function formatDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.valueOf()) ? value : new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(date);
-}
-
-function prettyJson(value: string | null): string {
-  if (!value) return "暂无记录";
-  try {
-    return JSON.stringify(JSON.parse(value), null, 2);
-  } catch {
-    return value;
-  }
 }
 
 function toggleDetails(id: number): void {
@@ -289,7 +294,11 @@ function toggleDetails(id: number): void {
 .audit-filters .field input, .audit-filters .field select { width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid #d7e0eb; border-radius: 8px; font-size: 12px; }
 .audit-filters .field span { color: #5a6b82; font-size: 11px; }
 .audit-filters .result-limit { flex: 0 0 100px; }
-.audit-count { margin: 10px 0 0; color: #8693a4; font-size: 11px; }
+.trace-search { display: flex; align-items: center; gap: 9px; margin-top: 14px; font-size: 12px; color: var(--muted); }
+.trace-search input { flex: 1; min-width: 0; max-width: 350px; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; font: inherit; }
+.trace-search .link-button { font-size: 12px; }
+.trace-search button:disabled { color: var(--muted); cursor: default; }
+.audit-count { margin-left: auto; color: var(--muted); font-size: 12px; }
 .audit-error { margin: 12px 17px 0; }
 .audit-table { width: 100%; border-collapse: collapse; color: #4a5c73; font-size: 11px; text-align: left; }
 .audit-table th { padding: 11px 14px; border-bottom: 1px solid #e9edf3; color: #77869a; background: #fafbfd; font-size: 10px; font-weight: 630; white-space: nowrap; }
@@ -329,6 +338,8 @@ function toggleDetails(id: number): void {
   .ranking-row .calls { display: none; }
 }
 @media (max-width: 680px) {
+  .audit-count { display: none; }
+  .details-cell button { display: block; margin-left: auto; }
   .audit-table, .audit-table tbody, .audit-table tr, .audit-table td { display: block; }
   .audit-table thead { display: none; }
   .audit-table .audit-record { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; padding: 14px 17px; border-bottom: 1px solid var(--line); }

@@ -3,24 +3,18 @@ package com.shixi.rag.service;
 import com.shixi.rag.model.SearchResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.springframework.ai.chat.client.ChatClient;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
-import static org.mockito.Mockito.mock;
 
 /**
  * 重排的两条硬约束：任何输入都必须终止，且对外暴露的 score 要是可展示的量级。
  */
 class RerankServiceTest {
 
-    private final RerankService rerankService = new RerankService(
-            mock(ChatClient.Builder.class, RETURNS_DEEP_STUBS),
-            List.of()
-    );
+    private final RerankService rerankService = new RerankService();
 
     @Test
     @Timeout(5)

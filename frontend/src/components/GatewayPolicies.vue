@@ -11,7 +11,7 @@
     <details v-for="policy in policies" :key="policy.code">
       <summary>
         <span>{{ policy.name }}</span>
-        <small :class="policy.riskLevel.toLowerCase()">{{ policy.riskLevel }}</small>
+        <small :class="policy.riskLevel.toLowerCase()">{{ riskLabel(policy.riskLevel) }}</small>
       </summary>
       <p>{{ policy.rule }}</p>
       <code>{{ policy.tools }}</code>
@@ -26,6 +26,7 @@ import { onMounted, ref } from "vue";
 import { RefreshCw, ShieldCheck } from "@lucide/vue";
 import { extractErrorMessage, listGatewayPolicies } from "../services/enterpriseApi";
 import type { GatewayPolicyCard } from "../types/enterprise";
+import { riskLabel } from "../utils/audit";
 
 const policies = ref<GatewayPolicyCard[]>([]);
 const error = ref("");

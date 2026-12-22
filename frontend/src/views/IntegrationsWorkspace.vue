@@ -1,6 +1,6 @@
 <template>
   <section class="integration-workspace">
-    <header class="page-heading"><div><h1>系统集成</h1><p>查看 MCP 服务配置和本地注册的工具。</p></div>
+    <header class="page-heading"><div><h1>系统集成</h1><p>查看 MCP 服务配置与已注册工具。</p></div>
       <button class="secondary-btn" type="button" :disabled="loading" @click="refresh">
         <RefreshCw :size="15" :class="{ spinning: loading }" aria-hidden="true" />{{ loading ? '正在读取…' : '刷新' }}
       </button>

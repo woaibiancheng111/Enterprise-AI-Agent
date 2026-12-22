@@ -82,6 +82,16 @@ class AgentGatewayControllerTest {
     }
 
     @Test
+    void fullConfirmationQueueReturns429() throws Exception {
+        when(gatewayService.handle("报销", "chat-1")).thenThrow(
+                new com.shixi.gateway.ToolConfirmationService.ConfirmationCapacityException("待确认操作过多"));
+        mockMvc.perform(post("/gateway/tool-chat").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"报销\",\"chatId\":\"chat-1\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
     void cancellationReturnsStructuredResult() throws Exception {
         AgentGatewayService.GatewayToolResponse response = new AgentGatewayService.GatewayToolResponse(
                 false,

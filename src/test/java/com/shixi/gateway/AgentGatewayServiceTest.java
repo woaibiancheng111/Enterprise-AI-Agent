@@ -109,7 +109,7 @@ class AgentGatewayServiceTest {
         String message = "请按制度说明年假申请流程";
         ToolOrchestrationService.ToolCitation citation =
                 new ToolOrchestrationService.ToolCitation(
-                        "hr-leave-rules.md", "hybrid", 0.91, "年假应提前申请");
+                        "hr-leave-rules.md", "classpath", 0.91, "年假应提前申请", 2, "年假应提前申请。");
         ToolOrchestrationService.ToolExecutionResult result =
                 new ToolOrchestrationService.ToolExecutionResult(
                         "searchKnowledgeBase",

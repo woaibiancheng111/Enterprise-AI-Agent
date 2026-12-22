@@ -18,7 +18,9 @@ import java.util.regex.Pattern;
 public class EmployeeTargetResolver {
 
     private static final Pattern EMPLOYEE_ID_PATTERN =
-            Pattern.compile("(?<![A-Za-z0-9])E\\d{3}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("(?<![A-Za-z0-9_-])E\\d{3,31}(?![A-Za-z0-9_-])", Pattern.CASE_INSENSITIVE);
+    private static final Pattern EXPLICIT_EMPLOYEE_ID = Pattern.compile(
+            "(?:工号|员工编号|员工ID)\\s*[:：]?\\s*([A-Za-z0-9][A-Za-z0-9_-]{0,31})(?![A-Za-z0-9_-])", Pattern.CASE_INSENSITIVE);
     private static final String BUSINESS_WORDS =
             "假期余额|年假余额|假期|年假|病假|事假|婚假|产假|余额|基本信息|员工信息|个人资料|员工资料|报销|请假|申请|办理|邮箱|电话";
     private static final Pattern EMPLOYEE_NAME_PATTERN = Pattern.compile(
@@ -47,6 +49,10 @@ public class EmployeeTargetResolver {
             return Resolution.missing("请明确指定员工姓名或员工编号");
         }
 
+        Matcher explicitId = EXPLICIT_EMPLOYEE_ID.matcher(message);
+        if (explicitId.find()) {
+            return resolveById(explicitId.group(1));
+        }
         Matcher employeeIdMatcher = EMPLOYEE_ID_PATTERN.matcher(message);
         if (employeeIdMatcher.find()) {
             return resolveById(employeeIdMatcher.group());

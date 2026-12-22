@@ -102,7 +102,7 @@ public class ToolPolicyService {
                         "企业知识检索",
                         "knowledge-rag-pipeline",
                         ToolRiskLevel.LOW,
-                        "普通自然语言默认进入只读 RAG，通过 BM25 与向量检索融合并返回可核验引用",
+                        "制度问题进入只读检索，按命中条款展示来源和原文",
                         "READ_ONLY + CITATION + AUDIT",
                         false
                 ),

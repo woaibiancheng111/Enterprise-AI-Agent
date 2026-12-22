@@ -69,7 +69,7 @@
           <span>工作区</span><ChevronRight :size="14" aria-hidden="true" /><strong>{{ pageTitle }}</strong>
         </div>
         <button type="button" :class="['service-state', health]" :disabled="health === 'checking'" title="刷新服务状态" @click="refreshHealth">
-          <span></span>{{ health === 'online' ? '服务在线' : health === 'offline' ? '服务离线' : '检测中…' }}
+          <span></span>{{ healthLabel }}
           <RefreshCw :size="12" aria-hidden="true" />
         </button>
         <span class="topbar-account">{{ currentUser.displayName }}</span>
@@ -87,7 +87,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter, RouterLink, RouterView } from "vue-router";
 import {
   BookOpenText,
@@ -114,6 +114,14 @@ const menuOpen = ref(false);
 const pageContent = ref<HTMLElement | null>(null);
 
 const health = ref<"online" | "offline" | "checking">("checking");
+const service = ref<Awaited<ReturnType<typeof checkHealth>> | null>(null);
+provide("demo", computed(() => service.value?.demo));
+const healthLabel = computed(() => {
+  if (health.value === "checking") return "检测中…";
+  if (health.value === "offline" || !service.value) return "服务连接异常";
+  if (service.value.demo) return "演示环境 · 原文检索";
+  return service.value.searchMode === "hybrid" ? "业务库在线 · 混合检索" : "业务库在线";
+});
 const auditTitle = computed(() => currentUser.value?.role === "HR" ? "运营与审计" : "全局审计");
 const roleLabel = computed(() => ({ EMPLOYEE: "员工", MANAGER: "部门主管", DIRECTOR: "部门总监", FINANCE: "财务复核", HR_LEAD: "HR 负责人", HR: "人力资源", ADMIN: "系统管理员" }[currentUser.value?.role || ""] || "用户"));
 const pageTitle = computed(() => {
@@ -132,6 +140,7 @@ async function refreshHealth() {
   health.value = "checking";
   try {
     const result = await checkHealth();
+    service.value = result;
     health.value = result.status === "UP" ? "online" : "offline";
   } catch {
     health.value = "offline";
@@ -204,6 +213,7 @@ async function logout(): Promise<void> {
 
 @media (max-width: 560px) {
   .topbar-account { display: none; }
+  .breadcrumb > span, .breadcrumb > svg { display: none; }
   .page-content { padding: 17px 12px 24px; }
 }
 

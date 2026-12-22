@@ -297,7 +297,7 @@ class ToolOrchestrationServiceTest {
                         "hybrid+rerank",
                         42L,
                         List.of(new KnowledgeBaseTools.DocumentInfo(
-                                "hr-leave-rules.md", "全文", "病假需提交医院证明", 0.91, "markdown"))
+                                "hr-leave-rules.md", "全文", "病假需提交医院证明", 0.91, "markdown", 7))
                 ));
 
         ToolOrchestrationService.ToolExecutionResult result = service.executeKnowledgeQuery("怎么请病假");
@@ -307,6 +307,8 @@ class ToolOrchestrationServiceTest {
         assertEquals("hybrid+rerank", result.searchStrategy());
         assertEquals(1, result.citations().size());
         assertEquals("hr-leave-rules.md", result.citations().get(0).sourceFile());
+        assertEquals(7, result.citations().getFirst().chunkIndex());
+        assertEquals("全文", result.citations().getFirst().content());
         verifyNoInteractions(employeeServiceTools);
     }
 

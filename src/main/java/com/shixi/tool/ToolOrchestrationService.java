@@ -190,7 +190,9 @@ public class ToolOrchestrationService {
                         document.getSourceFile(),
                         document.getSourceType(),
                         document.getScore(),
-                        document.getHighlight()
+                        document.getHighlight(),
+                        document.getChunkIndex(),
+                        document.getContent()
                 ))
                 .toList();
         String content = isBlank(answer.answer())
@@ -252,6 +254,8 @@ public class ToolOrchestrationService {
             String sourceFile,
             String sourceType,
             double score,
-            String highlight) {
+            String highlight,
+            int chunkIndex,
+            String content) {
     }
 }

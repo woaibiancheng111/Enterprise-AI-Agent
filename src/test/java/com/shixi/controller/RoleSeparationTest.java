@@ -3,6 +3,7 @@ package com.shixi.controller;
 import com.shixi.business.service.AdminUserService;
 import com.shixi.business.entity.ToolCallLogEntity;
 import com.shixi.business.service.EmployeeBusinessService;
+import com.shixi.business.service.EmployeeImportService;
 import com.shixi.business.service.ServiceTicketDraftService;
 import com.shixi.business.service.ServiceTicketService;
 import com.shixi.business.service.ToolAuditService;
@@ -18,11 +19,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 class RoleSeparationTest {
 
@@ -62,10 +66,32 @@ class RoleSeparationTest {
     @Test
     void hrCannotManageSystemUsers() {
         CurrentUserContext.set(new CurrentUser("U003", "hr_admin", "E002", "HR 管理员", "HR"));
-        AdminController controller = new AdminController(mock(AdminUserService.class),
-                mock(com.shixi.business.service.EmployeeImportService.class));
+        EmployeeImportService importer = mock(EmployeeImportService.class);
+        AdminController controller = new AdminController(mock(AdminUserService.class), importer);
 
         assertThrows(ForbiddenException.class, controller::users);
+        assertThrows(ForbiddenException.class, controller::template);
+        assertThrows(ForbiddenException.class, () -> controller.importEmployees(null));
+        verifyNoInteractions(importer);
+    }
+
+    @Test
+    void employeeCannotQueryTraces() {
+        CurrentUserContext.set(new CurrentUser("U001", "zhangsan", "E001", "张三", "EMPLOYEE"));
+        ToolAuditService audit = mock(ToolAuditService.class);
+        assertThrows(ForbiddenException.class, () -> new AuditController(audit).trace("trace-1"));
+        verifyNoInteractions(audit);
+    }
+
+    @Test
+    void hrTraceSearchIsLimitedToBusinessDomains() {
+        CurrentUserContext.set(new CurrentUser("U003", "hr_admin", "E036", "林静", "HR"));
+        ToolAuditService audit = mock(ToolAuditService.class);
+        AuditController controller = new AuditController(audit);
+        assertThrows(IllegalArgumentException.class, () -> controller.trace(" "));
+        assertThrows(IllegalArgumentException.class, () -> controller.trace("x".repeat(65)));
+        controller.trace(" trace-1 ");
+        verify(audit).listTrace("trace-1", Set.of("agent-gateway", "employee-service", "workflow"));
     }
 
     @Test
@@ -89,5 +115,7 @@ class RoleSeparationTest {
         assertNull(logs.getFirst().inputJson());
         assertNull(logs.getFirst().resultSummary());
         assertEquals("员工业务审计载荷已脱敏", logs.getFirst().reason());
+        when(auditService.listTrace("trace-1", Set.of())).thenReturn(List.of(log));
+        assertEquals(logs, new AuditController(auditService).trace("trace-1").get("logs"));
     }
 }

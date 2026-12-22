@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class ToolAuditService {
@@ -108,6 +109,18 @@ public class ToolAuditService {
         if (employeeId != null && !employeeId.isBlank()) {
             query.eq(ToolCallLogEntity::getTargetEmployeeId, employeeId.trim().toUpperCase());
         }
+        return findLogs(query);
+    }
+
+    public List<ToolCallLogEntity> listTrace(String traceId, Set<String> domains) {
+        return findLogs(new LambdaQueryWrapper<ToolCallLogEntity>()
+                .eq(ToolCallLogEntity::getTraceId, traceId)
+                .in(!domains.isEmpty(), ToolCallLogEntity::getDomain, domains)
+                .orderByAsc(ToolCallLogEntity::getCreatedAt)
+                .orderByAsc(ToolCallLogEntity::getId));
+    }
+
+    private List<ToolCallLogEntity> findLogs(LambdaQueryWrapper<ToolCallLogEntity> query) {
         List<ToolCallLogEntity> logs = toolCallLogMapper.selectList(query);
         Map<String, String> fallbackNames = new HashMap<>();
         for (ToolCallLogEntity log : logs) {
