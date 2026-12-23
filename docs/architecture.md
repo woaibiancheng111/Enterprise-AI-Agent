@@ -99,6 +99,6 @@ flowchart LR
 
 业务数据落在 MySQL，表结构见 [`schema.sql`](../src/main/resources/schema.sql)。主要表为 `employees`、`employee_users`、`leave_balances`、`leave_applications`、`reimbursement_applications`、`service_tickets` 和 `tool_call_logs`。MyBatis Plus Mapper 负责读写，工具调用和审批动作写入 `tool_call_logs`。
 
-请假提交时，除 `PERSONAL` 外的假期类型会先在 `leave_balances` 中原子预占天数，再插入 `leave_applications`。申请通过时保留预占，驳回时释放余额，并将 `balance_reserved` 更新为 `false`。该字段允许为空。读取旧数据时，实体会对非 `PERSONAL`、非 `REJECTED` 且编号符合 `L` 加 12 位十六进制字符的记录推断为已预占。旧的 4 位数字编号不满足这一推断，迁移数据应以实际字段为准。
+请假提交时，除 `PERSONAL` 外的假期类型会先占用申请身份锁并在 `leave_balances` 中原子预占天数，再插入 `leave_applications`。同一员工、假种和日期在待审批或已通过期间只能有一张请假单；同一员工、类型、金额和说明只能有一张待审批报销单。冲突时返回已有申请编号。申请通过时保留预占，驳回时释放余额和身份锁，并将 `balance_reserved` 更新为 `false`。该字段允许为空。读取旧数据时，实体会对非 `PERSONAL`、非 `REJECTED` 且编号符合 `L` 加 12 位十六进制字符的记录推断为已预占。旧的 4 位数字编号不满足这一推断，迁移数据应以实际字段为准。
 
 数据库、Qdrant、JWT 和知识库目录等连接位置由当前本地配置及环境注入。本文不复制具体凭据或外部网关信息。

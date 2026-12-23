@@ -3,6 +3,7 @@ package com.shixi.business.service;
 import com.shixi.business.entity.EmployeeEntity;
 import com.shixi.business.entity.LeaveApplicationEntity;
 import com.shixi.business.entity.LeaveBalanceEntity;
+import com.shixi.business.mapper.ApplicationIdentityLockMapper;
 import com.shixi.business.mapper.EmployeeMapper;
 import com.shixi.business.mapper.LeaveApplicationMapper;
 import com.shixi.business.mapper.LeaveBalanceMapper;
@@ -33,10 +34,11 @@ class EmployeeBusinessServiceConsistencyTest {
     private final LeaveBalanceMapper leaveBalanceMapper = mock(LeaveBalanceMapper.class);
     private final LeaveApplicationMapper leaveApplicationMapper = mock(LeaveApplicationMapper.class);
     private final ReimbursementApplicationMapper reimbursementApplicationMapper = mock(ReimbursementApplicationMapper.class);
+    private final ApplicationIdentityLockMapper identityLocks = mock(ApplicationIdentityLockMapper.class);
     private final ApprovalService approvals = mock(ApprovalService.class);
     private final EmployeeBusinessService service = new EmployeeBusinessService(
-            employeeMapper, leaveBalanceMapper, leaveApplicationMapper, reimbursementApplicationMapper, approvals,
-            org.mockito.Mockito.mock(com.shixi.integration.OutboundEvents.class));
+            employeeMapper, leaveBalanceMapper, leaveApplicationMapper, reimbursementApplicationMapper, identityLocks,
+            approvals, org.mockito.Mockito.mock(com.shixi.integration.OutboundEvents.class));
 
     @BeforeEach
     void setUp() {

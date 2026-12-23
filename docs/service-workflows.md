@@ -2,7 +2,7 @@
 
 ## 部署
 
-运行 [schema.sql](../src/main/resources/schema.sql) 创建 confirmation_guard、pending_confirmations、application_conversations 和 ticket_events。启用 Spring SQL 初始化时自动执行。多个实例应使用同一个 MySQL 主库、JWT 密钥和应用时区。建议统一为 Asia/Shanghai。旧版本进程内的确认无法迁移，升级前应先处理已有待办。
+运行 [schema.sql](../src/main/resources/schema.sql) 创建 confirmation_guard、pending_confirmations、application_conversations、ticket_events 和 application_identity_locks。启用 Spring SQL 初始化时自动执行。已有库由启动迁移补齐请假、报销表上的身份生成列；若历史数据已有重复的有效申请，则跳过对应唯一索引，仍用身份锁挡住新的重复提交，不删除旧记录。多个实例应使用同一个 MySQL 主库、JWT 密钥和应用时区。建议统一为 Asia/Shanghai。旧版本进程内的确认无法迁移，升级前应先处理已有待办。
 
 ## 确认与补充字段
 
@@ -10,7 +10,7 @@
 
 - 每个登录用户和显式 chatId 保留一份未补齐的申请，10 分钟无有效补充即过期。default-user 不合并上下文。只接受限定格式的字段回复，其他问题仍独立路由。
 - 确认预览冻结申请数据。令牌绑定用户和会话，10 分钟内可确认或取消一次。默认每用户 20 条，全库 1,000 条，达到上限返回 429。数据库行锁保护容量检查与令牌消费，确认时重新校验权限和目标，提交异常时事务回滚。
-- 客户端跨实例重试需保留原 chatId 和 confirmationToken。服务端重启不会丢失有效令牌。浏览器刷新后不会自动恢复历史卡片。上述幂等性按令牌生效，两次独立申请会生成两个令牌。
+- 客户端跨实例重试需保留原 chatId 和 confirmationToken。服务端重启不会丢失有效令牌。浏览器刷新后不会自动恢复历史卡片。同一令牌只能确认或取消一次。两张不同确认卡片若代表同一笔仍有效的申请，也只能生成一张单据，包括并发确认；提交失败时返回已有申请编号。请假按员工、假种、开始和结束日期识别，待审批和已通过都视为仍有效。报销按员工、类型、金额和说明识别待审批单据；填写了发票号时，同一员工的该发票在待审批和已通过期间不可复用。驳回后可以重新提交。日期、类型、金额或说明不同的申请仍会分别建单。
 
 ## 工单
 
@@ -22,4 +22,4 @@
 
 ## 回归验证
 
-使用独立空 MySQL 库，按 [审批测试说明](approval.md) 配置 APPROVAL_TEST_JDBC、APPROVAL_TEST_USER 和 APPROVAL_TEST_PASSWORD 后运行 mvn test。未设置数据库地址时跳过真实数据库用例。SharedConfirmationTest 验证独立连接竞争，TicketWorkflowTest 验证处理链和权限，GatewayBusinessFlowTest 验证字段补全及预览。
+使用独立空 MySQL 库，按 [审批测试说明](approval.md) 配置 APPROVAL_TEST_JDBC、APPROVAL_TEST_USER 和 APPROVAL_TEST_PASSWORD 后运行 mvn test。未设置数据库地址时跳过真实数据库用例。SharedConfirmationTest 验证独立连接竞争，ApplicationIdentityMysqlTest 验证同一业务申请只生成一张单据，TicketWorkflowTest 验证处理链和权限，GatewayBusinessFlowTest 验证字段补全及预览。

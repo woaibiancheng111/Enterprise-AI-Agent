@@ -58,11 +58,13 @@ class ApprovalServiceTest {
         config.addMapper(LeaveBalanceMapper.class);
         config.addMapper(ReimbursementApplicationMapper.class);
         config.addMapper(ApprovalMapper.class);
+        config.addMapper(ApplicationIdentityLockMapper.class);
         try (var session = new MybatisSqlSessionFactoryBuilder().build(config).openSession(false)) {
             var employees = session.getMapper(EmployeeMapper.class);
             var steps = session.getMapper(ApprovalMapper.class);
             var service = new EmployeeBusinessService(employees, session.getMapper(LeaveBalanceMapper.class),
                     session.getMapper(LeaveApplicationMapper.class), session.getMapper(ReimbursementApplicationMapper.class),
+                    session.getMapper(ApplicationIdentityLockMapper.class),
                     new ApprovalService(steps, employees),
             org.mockito.Mockito.mock(com.shixi.integration.OutboundEvents.class));
             try (var sql = session.getConnection().createStatement()) {
