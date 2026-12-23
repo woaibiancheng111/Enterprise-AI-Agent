@@ -35,6 +35,8 @@ jobs:
           cache: maven
       - name: Run tests and build executable JAR
         run: ./mvnw -B -ntp verify
+      - name: Require MySQL integration tests
+        run: python3 scripts/require-mysql-tests.py
       - name: Verify application resources
         run: |
           jar tf target/enterprise-ai-agent-*.jar > "$RUNNER_TEMP/resources.txt"
