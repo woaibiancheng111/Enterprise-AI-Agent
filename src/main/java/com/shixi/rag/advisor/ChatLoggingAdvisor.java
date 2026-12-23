@@ -3,8 +3,13 @@ package com.shixi.rag.advisor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.advisor.api.*;
-import org.springframework.ai.chat.model.MessageAggregator;
+import org.springframework.ai.chat.client.ChatClientMessageAggregator;
+import org.springframework.ai.chat.client.ChatClientRequest;
+import org.springframework.ai.chat.client.ChatClientResponse;
+import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
+import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
+import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
 import reactor.core.publisher.Flux;
 
 /**
@@ -14,7 +19,7 @@ import reactor.core.publisher.Flux;
  */
 
 @Slf4j
-public class ChatLoggingAdvisor implements CallAroundAdvisor, StreamAroundAdvisor {
+public class ChatLoggingAdvisor implements CallAdvisor, StreamAdvisor {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
             .enable(SerializationFeature.INDENT_OUTPUT);
@@ -26,13 +31,13 @@ public class ChatLoggingAdvisor implements CallAroundAdvisor, StreamAroundAdviso
         return 10;
     }
 
-    private AdvisedRequest before(AdvisedRequest request) {
-        log.info("AI request: {}", request.userText());
+    private ChatClientRequest before(ChatClientRequest request) {
+        log.info("AI request: {}", request.prompt().getUserMessage().getText());
         return request;
     }
 
-    private void observeAfter(AdvisedResponse advisedResponse) {
-        String rawText = advisedResponse.response().getResult().getOutput().getText();
+    private void observeAfter(ChatClientResponse chatClientResponse) {
+        String rawText = chatClientResponse.chatResponse().getResult().getOutput().getText();
         log.info("AI response:\n{}", formatResponseText(rawText));
     }
 
@@ -55,16 +60,16 @@ public class ChatLoggingAdvisor implements CallAroundAdvisor, StreamAroundAdviso
     }
 
 
-    public AdvisedResponse aroundCall(AdvisedRequest advisedRequest, CallAroundAdvisorChain chain) {
-        advisedRequest = this.before(advisedRequest);
-        AdvisedResponse advisedResponse = chain.nextAroundCall(advisedRequest);
-        this.observeAfter(advisedResponse);
-        return advisedResponse;
+    public ChatClientResponse adviseCall(ChatClientRequest chatClientRequest, CallAdvisorChain chain) {
+        chatClientRequest = this.before(chatClientRequest);
+        ChatClientResponse chatClientResponse = chain.nextCall(chatClientRequest);
+        this.observeAfter(chatClientResponse);
+        return chatClientResponse;
     }
 
-    public Flux<AdvisedResponse> aroundStream(AdvisedRequest advisedRequest, StreamAroundAdvisorChain chain) {
-        advisedRequest = this.before(advisedRequest);
-        Flux<AdvisedResponse> advisedResponses = chain.nextAroundStream(advisedRequest);
-        return new MessageAggregator().aggregateAdvisedResponse(advisedResponses, this::observeAfter);
+    public Flux<ChatClientResponse> adviseStream(ChatClientRequest chatClientRequest, StreamAdvisorChain chain) {
+        chatClientRequest = this.before(chatClientRequest);
+        Flux<ChatClientResponse> chatClientResponses = chain.nextStream(chatClientRequest);
+        return new ChatClientMessageAggregator().aggregateChatClientResponse(chatClientResponses, this::observeAfter);
     }
 }

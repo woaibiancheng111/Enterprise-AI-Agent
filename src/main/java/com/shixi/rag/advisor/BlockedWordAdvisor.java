@@ -1,12 +1,12 @@
 package com.shixi.rag.advisor;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.advisor.api.AdvisedRequest;
-import org.springframework.ai.chat.client.advisor.api.AdvisedResponse;
-import org.springframework.ai.chat.client.advisor.api.CallAroundAdvisor;
-import org.springframework.ai.chat.client.advisor.api.CallAroundAdvisorChain;
-import org.springframework.ai.chat.client.advisor.api.StreamAroundAdvisor;
-import org.springframework.ai.chat.client.advisor.api.StreamAroundAdvisorChain;
+import org.springframework.ai.chat.client.ChatClientRequest;
+import org.springframework.ai.chat.client.ChatClientResponse;
+import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
+import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
+import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
@@ -14,7 +14,7 @@ import java.util.Locale;
 import java.util.Objects;
 
 @Slf4j
-public class BlockedWordAdvisor implements CallAroundAdvisor, StreamAroundAdvisor {
+public class BlockedWordAdvisor implements CallAdvisor, StreamAdvisor {
 
     private final List<String> blockedWords;
 
@@ -28,8 +28,8 @@ public class BlockedWordAdvisor implements CallAroundAdvisor, StreamAroundAdviso
                 .toList();
     }
 
-    private AdvisedRequest before(AdvisedRequest request) {
-        String userText = request.userText();
+    private ChatClientRequest before(ChatClientRequest request) {
+        String userText = request.prompt().getUserMessage().getText();
         if (userText == null || userText.isBlank()) {
             return request;
         }
@@ -44,13 +44,13 @@ public class BlockedWordAdvisor implements CallAroundAdvisor, StreamAroundAdviso
     }
 
     @Override
-    public AdvisedResponse aroundCall(AdvisedRequest advisedRequest, CallAroundAdvisorChain chain) {
-        return chain.nextAroundCall(before(advisedRequest));
+    public ChatClientResponse adviseCall(ChatClientRequest chatClientRequest, CallAdvisorChain chain) {
+        return chain.nextCall(before(chatClientRequest));
     }
 
     @Override
-    public Flux<AdvisedResponse> aroundStream(AdvisedRequest advisedRequest, StreamAroundAdvisorChain chain) {
-        return chain.nextAroundStream(before(advisedRequest));
+    public Flux<ChatClientResponse> adviseStream(ChatClientRequest chatClientRequest, StreamAdvisorChain chain) {
+        return chain.nextStream(before(chatClientRequest));
     }
 
     @Override

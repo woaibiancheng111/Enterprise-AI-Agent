@@ -3,8 +3,8 @@ package com.shixi.mcp;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.autoconfigure.mcp.server.McpServerProperties;
-import org.springframework.ai.model.function.FunctionCallback;
+import org.springframework.ai.mcp.server.autoconfigure.McpServerProperties;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -78,16 +78,17 @@ public class McpIntegrationService {
         if (GATEWAY_ONLY_TOOLS.contains(toolName)) {
             throw new IllegalArgumentException("写入型业务工具必须通过 Agent Gateway 完成策略校验和二次确认");
         }
-        FunctionCallback toolCallback = findTool(toolName)
+        ToolCallback toolCallback = findTool(toolName)
                 .orElseThrow(() -> new IllegalArgumentException("MCP 工具不存在: " + toolName));
 
         try {
             String input = objectMapper.writeValueAsString(arguments == null ? Map.of() : arguments);
             String output = toolCallback.call(input);
+            String name = toolCallback.getToolDefinition().name();
             return new McpCallResponse(
                     true,
-                    toolCallback.getName(),
-                    domainOf(toolCallback.getName()),
+                    name,
+                    domainOf(name),
                     input,
                     output,
                     LocalDateTime.now().toString()
@@ -96,10 +97,11 @@ public class McpIntegrationService {
             throw new IllegalArgumentException("工具参数无法序列化为 JSON", e);
         } catch (Exception e) {
             log.warn("MCP 工具执行失败: {}", toolName, e);
+            String name = toolCallback.getToolDefinition().name();
             return new McpCallResponse(
                     false,
-                    toolCallback.getName(),
-                    domainOf(toolCallback.getName()),
+                    name,
+                    domainOf(name),
                     String.valueOf(arguments),
                     "工具执行失败：" + e.getMessage(),
                     LocalDateTime.now().toString()
@@ -107,18 +109,19 @@ public class McpIntegrationService {
         }
     }
 
-    private Optional<FunctionCallback> findTool(String toolName) {
+    private Optional<ToolCallback> findTool(String toolName) {
         return Arrays.stream(toolCallbackProvider.getToolCallbacks())
-                .filter(tool -> tool.getName().equals(toolName))
+                .filter(tool -> tool.getToolDefinition().name().equals(toolName))
                 .findFirst();
     }
 
-    private McpToolCard toToolCard(FunctionCallback toolCallback) {
+    private McpToolCard toToolCard(ToolCallback toolCallback) {
+        String name = toolCallback.getToolDefinition().name();
         return new McpToolCard(
-                toolCallback.getName(),
-                domainOf(toolCallback.getName()),
-                toolCallback.getDescription(),
-                toolCallback.getInputTypeSchema()
+                name,
+                domainOf(name),
+                toolCallback.getToolDefinition().description(),
+                toolCallback.getToolDefinition().inputSchema()
         );
     }
 
