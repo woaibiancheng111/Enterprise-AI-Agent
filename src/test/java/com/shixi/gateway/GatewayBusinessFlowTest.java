@@ -43,6 +43,7 @@ class GatewayBusinessFlowTest {
 
     private static final LocalDate START = LocalDate.of(2026, 5, 12);
     private static final String REASON = "由智能工具调用根据用户描述创建";
+    private static final String EXPENSE_PURPOSE = "12月交通费";
     private final EmployeeBusinessService business = mock(EmployeeBusinessService.class);
     private final ToolAuditService audit = mock(ToolAuditService.class);
     private final TimeTools time = mock(TimeTools.class);
@@ -83,16 +84,17 @@ class GatewayBusinessFlowTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"帮员工 E001 申请交通费报销 80 元", "帮员工 E001 报销80元交通费", "替员工E001报销交通费80元",
-            "帮我报销交通费 80 元", "我想申请交通费报销 80 元"})
+    @ValueSource(strings = {"帮员工 E001 申请交通费报销 80 元，说明：12月交通费", "帮员工 E001 报销80元12月交通费",
+            "替员工E001报销12月交通费80元", "帮我报销12月交通费 80 元", "我想申请交通费报销 80 元，说明：12月交通费"})
     void reimbursementExecutesOnlyAfterConfirmation(String message) {
-        when(business.applyReimbursement("E001", "TRANSPORT", 80.0, REASON, null))
+        when(business.applyReimbursement("E001", "TRANSPORT", 80.0, EXPENSE_PURPOSE, null))
                 .thenReturn(new EmployeeBusinessService.ReimbursementResult(true, "已提交", "R123456789ABC"));
 
         var pending = gateway.handle(message, "chat");
 
         assertEquals("applyReimbursement", pending.toolName());
         assertEquals(GatewayExecutionStatus.PENDING_CONFIRMATION, pending.executionStatus());
+        assertTrue(pending.content().contains(EXPENSE_PURPOSE));
         verify(business, never()).applyReimbursement(any(), any(), anyDouble(), any(), any());
 
         var confirmed = gateway.confirm(pending.confirmationToken(), "chat");
@@ -100,7 +102,7 @@ class GatewayBusinessFlowTest {
         assertEquals(pending.traceId(), confirmed.traceId());
         assertEquals(GatewayExecutionStatus.SUCCEEDED, confirmed.executionStatus());
         assertTrue(confirmed.content().contains("R123456789ABC"));
-        verify(business).applyReimbursement("E001", "TRANSPORT", 80.0, REASON, null);
+        verify(business).applyReimbursement("E001", "TRANSPORT", 80.0, EXPENSE_PURPOSE, null);
     }
 
     @Test
@@ -166,9 +168,23 @@ class GatewayBusinessFlowTest {
     @Test
     void fillsExpenseAndClearsIncompleteDraft() {
         gateway.handle("我要报销交通费", "multi");
-        assertTrue(gateway.handle("80 元", "multi").confirmationRequired());
+        var missingPurpose = gateway.handle("80 元", "multi");
+        assertFalse(missingPurpose.confirmationRequired());
+        assertTrue(missingPurpose.content().contains("还差报销说明"));
+        var preview = gateway.handle("12月交通费", "multi");
+        assertTrue(preview.confirmationRequired());
+        assertTrue(preview.content().contains("12月交通费"));
         gateway.handle("我要请假", "multi");
         assertTrue(gateway.handle("取消草稿", "multi").content().contains("已清除"));
+    }
+
+    @Test
+    void missingExpensePurposeStopsBeforeConfirmation() {
+        var response = gateway.handle("帮员工 E001 报销交通费 80 元", "chat");
+        assertEquals(GatewayExecutionStatus.NOT_EXECUTED, response.executionStatus());
+        assertNull(response.confirmationToken());
+        assertTrue(response.content().contains("还差报销说明"));
+        verify(business, never()).applyReimbursement(any(), any(), anyDouble(), any(), any());
     }
 
     @Test

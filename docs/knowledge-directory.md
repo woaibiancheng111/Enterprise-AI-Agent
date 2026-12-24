@@ -46,4 +46,4 @@
 
 ## 验证
 
-按 [测试库配置](approval.md) 设置 APPROVAL_TEST_JDBC、APPROVAL_TEST_USER 和 APPROVAL_TEST_PASSWORD 后执行 mvn test。使用独立空 MySQL 库。KnowledgeAndDirectoryTest 检查可见范围、过期向量、恢复、同步冲突与重试。KeywordIndexScaleTest 用一万个合成片段检查检索正确性，不代表生产延迟或容量。
+按 [测试库配置](approval.md) 运行 `./mvnw verify`。有 Docker 时使用一次性 MySQL 测试库；也可设置 APPROVAL_TEST_JDBC 指向独立空库。KnowledgeAndDirectoryTest 检查可见范围、过期向量、恢复、同步冲突与重试。KeywordIndexScaleTest 用一万个合成片段检查检索正确性，不代表生产延迟或容量。

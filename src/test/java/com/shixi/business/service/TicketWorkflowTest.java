@@ -1,14 +1,13 @@
 package com.shixi.business.service;
 
+import com.shixi.ApprovalTestDatabase;
 import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
 import com.shixi.security.ForbiddenException;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -39,10 +38,8 @@ class TicketWorkflowTest {
     }
 
     @Test
-    @EnabledIfEnvironmentVariable(named="APPROVAL_TEST_JDBC", matches=".+")
     void lifecycleAndIsolation() {
-        var ds = new DriverManagerDataSource(System.getenv("APPROVAL_TEST_JDBC"),
-                System.getenv("APPROVAL_TEST_USER"), System.getenv("APPROVAL_TEST_PASSWORD"));
+        var ds = ApprovalTestDatabase.dataSource();
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(ds);
         var db = new JdbcTemplate(ds);
         service = new TicketWorkflow(db,
