@@ -62,7 +62,7 @@ const statusLabel = computed(() => {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px 24px;
   padding: 20px 0;
-  border-top: 1px solid #e7ecf3;
+  border-top: 1px solid var(--line);
   color: var(--ink);
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -79,9 +79,9 @@ const statusLabel = computed(() => {
 }
 
 .record strong { font-size: 15px; }
-.record p { margin: 0; color: #435773; font-size: 14px; white-space: pre-wrap; }
+.record p { margin: 0; color: var(--ink-secondary); font-size: 14px; white-space: pre-wrap; }
 .review { margin-top: 5px; padding-left: 12px; border-left: 3px solid var(--accent); }
-.metadata, .applicant span { color: #65758c; font-size: 13px; }
+.metadata, .applicant span { color: var(--muted); font-size: 13px; }
 .metadata { display: flex; flex-wrap: wrap; gap: 3px 18px; }
 .actions { display: flex; align-items: center; align-self: start; gap: 8px; }
 
@@ -90,13 +90,13 @@ const statusLabel = computed(() => {
   padding: 3px 9px;
   font-size: 13px;
   font-weight: 600;
-  color: #56677f;
-  background: #f3f5f9;
+  color: var(--ink-secondary);
+  background: var(--surface-soft);
 }
 
-.PENDING { color: #8a5500; background: #fff4da; }
-.APPROVED { color: #087455; background: #e4f7ee; }
-.REJECTED { color: #ad3643; background: #fff0f1; }
+.PENDING { color: var(--warning); background: var(--warning-soft); }
+.APPROVED { color: var(--success); background: var(--success-soft); }
+.REJECTED { color: var(--danger); background: var(--danger-soft); }
 
 @container (max-width: 700px) {
   .record.with-applicant { grid-template-columns: minmax(0, 1fr) auto; }

@@ -74,8 +74,8 @@ onUnmounted(() => clearInterval(timer));
 .heading, article, .channels, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; justify-content: space-between }
 h2 { font-size: 17px; margin: 0 }
 .channels, footer { justify-content: flex-start; margin: 14px 0 }
-.channels span { padding: 5px 10px; border-radius: 6px; background: #f0f3f7; font-size: 13px }
-.channels .active { background: #e7f6f1; color: #14634b }
-article { border-top: 1px solid #e4e8ef; padding: 12px 0 }
+.channels span { padding: 5px 10px; border-radius: 6px; background: var(--surface-soft); font-size: 13px }
+.channels .active { background: var(--success-soft); color: var(--success) }
+article { border-top: 1px solid var(--line); padding: 12px 0 }
 small, p { display: block; color: var(--muted); margin: 5px 0 }
 </style>

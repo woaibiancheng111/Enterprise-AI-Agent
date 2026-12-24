@@ -152,11 +152,11 @@ details { padding: 16px 20px }
 summary { cursor: pointer; line-height: 1.8 }
 summary span { float: right; margin-left: 10px; font-size: 13px; font-weight: 600 }
 small { display: block; color: var(--muted); font-size: 12px }
-.late { color: #ba3720 }
+.late { color: var(--danger) }
 ol { list-style: none; padding: 0 }
-li { border-left: 2px solid #bdd3ef; padding-left: 14px; margin: 14px 0; line-height: 1.7 }
+li { border-left: 2px solid var(--accent); padding-left: 14px; margin: 14px 0; line-height: 1.7 }
 dialog { width: min(430px, 92vw); border: 0; border-radius: 14px; padding: 22px; color: inherit }
-dialog::backdrop { background: #101f3659 }
+dialog::backdrop { background: rgb(20 36 32 / 42%) }
 form, label { display: grid; gap: 12px }
-select, textarea { border: 1px solid #cad5e3; padding: 9px; border-radius: 8px; font: inherit }
+select, textarea { border: 1px solid var(--line-strong); padding: 9px; border-radius: 8px; font: inherit }
 </style>

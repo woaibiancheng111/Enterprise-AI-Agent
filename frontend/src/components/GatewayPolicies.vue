@@ -54,12 +54,12 @@ header, h2, summary { display: flex; align-items: center; gap: 6px; }
 header { justify-content: space-between; margin-bottom: 5px; }
 .policies h2 { font-size: 14px; }
 .refresh { display: grid; place-items: center; padding: 8px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
-details { border-top: 1px solid #edf0f4; }
-summary { padding: 11px 0; color: #405371; cursor: pointer; }
+details { border-top: 1px solid var(--line); }
+summary { padding: 11px 0; color: var(--ink-secondary); cursor: pointer; }
 summary::before { content: '›'; transition: transform .15s; }
 details[open] summary::before { transform: rotate(90deg); }
 small { margin-left: auto; color: var(--success); font-weight: 620; }
-.medium { color: #8b5b12; }
+.medium { color: var(--warning); }
 .high { color: var(--danger); }
 p, code { margin: 0 0 9px; color: var(--muted); line-height: 1.6; }
 code { display: block; padding: 6px; border-radius: 5px; background: var(--surface-soft); font-size: 11px; }

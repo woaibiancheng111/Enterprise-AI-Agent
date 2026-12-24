@@ -65,23 +65,23 @@ watch([() => props.traceId, refresh], async ([id], _, onCleanup) => {
 .trace-panel { padding: clamp(16px, 3vw, 30px); overflow-wrap: anywhere; }
 header, .event-title, button { display: flex; align-items: center; gap: 8px; }
 header { justify-content: space-between; }
-.back { color: var(--blue); border: 0; padding: 6px 0; background: none; font-size: 13px; cursor: pointer; }
+.back { color: var(--primary); border: 0; padding: 6px 0; background: none; font-size: 13px; cursor: pointer; }
 h2 { margin: 22px 0 7px; font-size: 20px; }
 h2 span, code, .metadata, time { color: var(--muted); font-size: 12px; font-weight: 400; }
 h2 span { margin-left: 8px; }
 ol { margin: 28px 0 0 6px; list-style: none; padding: 0; }
 li { position: relative; padding: 0 0 26px 24px; font-size: 13px; line-height: 1.6; }
-li:not(:last-child)::before { content: ''; position: absolute; left: 0; top: 10px; bottom: -10px; border-left: 1px solid #d4e0ed; }
-li::after { content: ''; position: absolute; top: 6px; left: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 4px white; }
+li:not(:last-child)::before { content: ''; position: absolute; left: 0; top: 10px; bottom: -10px; border-left: 1px solid var(--line-strong); }
+li::after { content: ''; position: absolute; top: 6px; left: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 4px var(--surface); }
 .result-success { --tone: var(--success); }
 .result-failed { --tone: var(--danger); }
-.result-neutral { --tone: #99600b; }
+.result-neutral { --tone: var(--warning); }
 .event-title { flex-wrap: wrap; }
 .event-title strong { font-size: 15px; }
 .event-title span { color: var(--tone); }
 time { margin-left: auto; font-variant-numeric: tabular-nums; }
 p { margin: 6px 0; }
-summary { cursor: pointer; color: var(--blue); font-size: 12px; }
+summary { cursor: pointer; color: var(--primary); font-size: 12px; }
 pre { white-space: pre-wrap; padding: 12px; border-radius: 6px; background: var(--surface-soft); font-size: 12px; }
 @media (max-width: 620px) { time { width: 100%; } }
 </style>

@@ -241,7 +241,7 @@ async function onSubmitted(message: string) {
 .panel:hover { box-shadow: var(--shadow-md); }
 .panel h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .panel p, .overview > p { margin: 0; line-height: 1.6; font-size: 14px; overflow-wrap: anywhere; }
-.panel p, .contact, .balances dt, .applications header span { color: #5f718b; }
+.panel p, .contact, .balances dt, .applications header span { color: var(--muted); }
 .panel .empty { margin: 16px 0; text-align: center; }
 .directory { padding: 18px; }
 .directory-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px; margin: 16px 0; }
@@ -256,16 +256,16 @@ async function onSubmitted(message: string) {
   border: 1px solid transparent;
   border-radius: 9px;
   color: var(--ink);
-  background: #fff;
+  background: var(--surface);
   font-size: 14px;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
 
-.directory-item span, .directory-item small { font-size: 13px; color: #60728b; }
+.directory-item span, .directory-item small { font-size: 13px; color: var(--muted); }
 .directory-item small { grid-column: 1 / -1; }
-.directory-item:hover { background: #f5f8fe; }
-.directory-item[aria-pressed="true"] { background: var(--accent-soft); border-color: #c6d8fa; color: var(--primary); }
+.directory-item:hover { background: var(--primary-soft); }
+.directory-item[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--primary); }
 .profile header, .identity, .contact, .actions, .applications header { display: flex; align-items: center; gap: 12px; }
 .profile header, .applications header { justify-content: space-between; flex-wrap: wrap; }
 .identity { overflow-wrap: anywhere; }
@@ -273,10 +273,10 @@ async function onSubmitted(message: string) {
 .directory-filters input, .directory-filters select {
   min-width: 0;
   padding: 9px 11px;
-  border: 1px solid #cad5e3;
+  border: 1px solid var(--line-strong);
   border-radius: 8px;
   color: var(--ink);
-  background: #fff;
+  background: var(--surface);
 }
 .directory-filters input:focus, .directory-filters select:focus { border-color: var(--primary); outline: 2px solid rgb(42 92 72 / 14%); }
 .avatar {
@@ -287,7 +287,7 @@ async function onSubmitted(message: string) {
   flex: none;
   font-size: 21px;
   color: var(--primary);
-  background: #eaf1ff;
+  background: var(--accent-soft);
   border-radius: 50%;
 }
 

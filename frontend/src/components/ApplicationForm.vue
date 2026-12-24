@@ -148,10 +148,10 @@ async function submit() {
   overflow: auto;
 }
 
-.application-form::backdrop { background: rgb(20 36 64 / 42%); }
+.application-form::backdrop { background: rgb(20 36 32 / 42%); }
 .application-form h2 { margin: 0 0 6px; font-size: 20px; }
 .application-form p { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
-.application-form header p { color: #65758c; }
+.application-form header p { color: var(--muted); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 6px; }
 form, fieldset { display: grid; gap: 16px; min-width: 0; }
 fieldset { margin: 0; padding: 0; border: 0; }
@@ -160,10 +160,10 @@ fieldset { margin: 0; padding: 0; border: 0; }
 .field input, .field select, .field textarea {
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid #cad5e3;
+  border: 1px solid var(--line-strong);
   border-radius: 8px;
   color: var(--ink);
-  background: #fff;
+  background: var(--surface);
 }
 .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--primary); outline: 2px solid rgb(42 92 72 / 14%); }
 </style>

@@ -115,14 +115,14 @@ async function submitLogin(): Promise<void> {
 .login-heading h1 { margin: 0 0 10px; font-size: 32px; font-weight: 680; letter-spacing: -.035em; }
 .login-heading p { margin: 0; font-size: 13px; color: var(--muted); }
 .login-form { display: grid; gap: 17px; }
-.field { display: grid; gap: 7px; color: #46566e; font-size: 13px; font-weight: 560; }
-.field input { height: 44px; padding: 0 13px; border: 1px solid #d7dfeb; border-radius: 8px; color: var(--ink); background: #fff; }
+.field { display: grid; gap: 7px; color: var(--ink-secondary); font-size: 13px; font-weight: 560; }
+.field input { height: 44px; padding: 0 13px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink); background: var(--surface); }
 .field input:focus { border-color: var(--primary); outline: 3px solid rgb(42 92 72 / 12%); }
 .login-submit { display: flex; height: 46px; align-items: center; justify-content: center; gap: 9px; margin-top: 5px; }
 .login-error { margin: 0; color: var(--danger); font-size: 13px; }
-.demo-access { display: grid; gap: 12px; margin-top: 29px; padding-top: 22px; border-top: 1px solid #edf0f5; color: #75849a; font-size: 12px; }
+.demo-access { display: grid; gap: 12px; margin-top: 29px; padding-top: 22px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .demo-access > div { display: flex; flex-wrap: wrap; gap: 8px; }
-.demo-access button { padding: 6px 11px; border: 1px solid #dfe5ed; border-radius: 20px; background: #fff; color: #53647c; font-size: 12px; cursor: pointer; }
+.demo-access button { padding: 6px 11px; border: 1px solid var(--line-strong); border-radius: 20px; background: var(--surface); color: var(--ink-secondary); font-size: 12px; cursor: pointer; }
 .demo-access button:hover { border-color: var(--accent); color: var(--primary); }
 .login-aside {
   display: flex;

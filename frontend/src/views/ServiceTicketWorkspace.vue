@@ -72,7 +72,7 @@ function reset() {
 .ticket-workspace { max-width: 860px; }
 .page-heading { flex-wrap: wrap; }
 .surface { padding: 18px; }
-textarea { width: 100%; resize: vertical; padding: 12px; border: 1px solid #cad5e3; border-radius: 8px; font-weight: 400; line-height: 1.75; }
+textarea { width: 100%; resize: vertical; padding: 12px; border: 1px solid var(--line-strong); border-radius: 8px; font-weight: 400; line-height: 1.75; }
 textarea:read-only { color: var(--muted); background: var(--surface-soft); }
 footer { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; color: var(--muted); font-size: 12px; }
 </style>

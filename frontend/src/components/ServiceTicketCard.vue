@@ -137,32 +137,32 @@ function ticketInputType(field: string): "date" | "text" {
 </script>
 
 <style scoped>
-.ticket-card { margin-top: 14px; padding: 18px; border: 1px solid #dfe6ee; border-radius: 10px; background: #fff; overflow-wrap: anywhere; }
-.action-items { margin-top: 14px; color: #526783; font-size: 12px; line-height: 1.8; }
-.action-items summary { color: var(--blue); cursor: pointer; }
+.ticket-card { margin-top: 14px; padding: 18px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); overflow-wrap: anywhere; }
+.action-items { margin-top: 14px; color: var(--ink-secondary); font-size: 12px; line-height: 1.8; }
+.action-items summary { color: var(--primary); cursor: pointer; }
 .ticket-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 11px; }
-.ticket-card-head small { display: block; color: #74839a; font-size: 11px; }
-.ticket-card h3 { margin: 5px 0 0; color: #2d405c; font-size: 14px; font-weight: 640; }
+.ticket-card-head small { display: block; color: var(--muted); font-size: 11px; }
+.ticket-card h3 { margin: 5px 0 0; color: var(--ink); font-size: 14px; font-weight: 640; }
 .ticket-state { flex: 0 0 auto; padding: 4px 8px; border-radius: 20px; font-size: 11px; }
-.state-missing { color: #8b5b12; background: #fff5de; }
-.state-ready { color: #2655a4; background: var(--accent-soft); }
-.state-submitted { color: #176b49; background: #eaf6ef; }
-.ticket-card > p { margin: 9px 0 0; color: #65758b; font-size: 12px; line-height: 1.65; white-space: pre-wrap; }
-.ticket-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid #edf0f4; }
+.state-missing { color: var(--warning); background: var(--warning-soft); }
+.state-ready { color: var(--primary); background: var(--accent-soft); }
+.state-submitted { color: var(--success); background: var(--success-soft); }
+.ticket-card > p { margin: 9px 0 0; color: var(--muted); font-size: 12px; line-height: 1.65; white-space: pre-wrap; }
+.ticket-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
 .ticket-card dl div { min-width: 0; }
-.ticket-card dt { color: #8491a3; font-size: 10px; }
-.ticket-card dd { margin: 4px 0 0; color: #40536f; font-size: 11px; overflow-wrap: anywhere; }
-.ticket-followup { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #edf0f4; }
-.ticket-followup > span { color: #62728a; font-size: 11px; line-height: 1.5; }
+.ticket-card dt { color: var(--muted); font-size: 10px; }
+.ticket-card dd { margin: 4px 0 0; color: var(--ink-secondary); font-size: 11px; overflow-wrap: anywhere; }
+.ticket-followup { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ticket-followup > span { color: var(--muted); font-size: 11px; line-height: 1.5; }
 .ticket-feedback { margin-top: 10px; font-size: 12px; }
 .ticket-feedback.success { color: var(--success); }
 .ticket-feedback.error { color: var(--danger); }
 .ticket-dialog { width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 24px; border: 0; border-radius: 14px; overflow: auto; color: var(--ink); }
-.ticket-dialog::backdrop { background: rgb(20 36 64 / 42%); }
+.ticket-dialog::backdrop { background: rgb(20 36 32 / 42%); }
 .ticket-dialog form { display: grid; gap: 15px; }
 .ticket-dialog h2 { margin: 0 0 5px; font-size: 19px; font-weight: 650; }
 .ticket-dialog header p { margin: 0; color: var(--muted); font-size: 13px; }
-.ticket-dialog .field input, .ticket-dialog .field textarea { min-width: 0; padding: 10px 12px; border: 1px solid #ccd6e3; border-radius: 8px; }
+.ticket-dialog .field input, .ticket-dialog .field textarea { min-width: 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 8px; }
 .ticket-dialog .field textarea { resize: vertical; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 6px; }
 

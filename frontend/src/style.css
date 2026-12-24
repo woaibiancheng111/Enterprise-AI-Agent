@@ -53,10 +53,6 @@
 
   --skeleton-base: #e8ece8;
   --skeleton-shine: #f4f6f4;
-
-  /* Legacy aliases used in components */
-  --blue: var(--primary);
-  --blue-deep: var(--primary-hover);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -329,7 +325,7 @@ dialog.dialog::backdrop {
   transform: translateY(12px);
 }
 
-.message-stream :deep(p), .message-stream :deep(.answer-body) {
+.message-stream p, .message-stream .answer-body {
   animation: fade-rise var(--duration-normal) var(--ease-out);
 }
 

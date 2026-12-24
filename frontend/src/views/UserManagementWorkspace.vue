@@ -164,19 +164,19 @@ async function save(account: UserAccount, access: { role?: UserRole; enabled?: b
 <style scoped>
 .employee-import { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 20px; margin-bottom: 18px; }
 .employee-import p { margin: 7px 0 0; font-size: 12px; color: var(--muted); line-height: 1.75; }
-.employee-import summary { margin-top: 9px; color: var(--blue); font-size: 12px; cursor: pointer; }
+.employee-import summary { margin-top: 9px; color: var(--primary); font-size: 12px; cursor: pointer; }
 .import-actions, .import-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .import-confirm { grid-column: 1 / -1; padding-top: 15px; border-top: 1px solid var(--line); }
 .import-confirm span { font-size: 13px; margin-right: auto; overflow-wrap: anywhere; }
 .account { display: grid; grid-template-columns: minmax(0, 1fr) 180px 120px; align-items: center; gap: 14px; padding: 18px 20px; }
 .account + .account { border-top: 1px solid var(--line); }
 .identity { font-size: 14px; overflow-wrap: anywhere; }
-.identity small { margin-left: 8px; color: var(--blue); }
+.identity small { margin-left: 8px; color: var(--primary); }
 .identity p, .empty { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
 .empty { padding: 20px; text-align: center; }
-label { display: flex; align-items: center; gap: 9px; color: #53647c; font-size: 13px; }
-select { padding: 8px 10px; border: 1px solid #d7e0eb; border-radius: 8px; }
-input { width: 16px; height: 16px; margin: 0; accent-color: var(--blue); }
+label { display: flex; align-items: center; gap: 9px; color: var(--ink-secondary); font-size: 13px; }
+select { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; }
+input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
 @media (max-width: 670px) {
   .employee-import { grid-template-columns: minmax(0, 1fr); padding: 14px; }
   .account { grid-template-columns: 1fr auto; padding: 14px; }

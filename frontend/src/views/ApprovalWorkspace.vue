@@ -206,7 +206,7 @@ async function submitReview() {
 <style scoped>
 .approvals { container-type: inline-size; color: var(--ink); }
 .status-filter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
-.status-filter button, .inbox { border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.status-filter button, .inbox { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .status-filter button {
   display: flex;
   align-items: center;
@@ -215,12 +215,12 @@ async function submitReview() {
   gap: 10px;
   padding: 18px 22px;
   font-size: 14px;
-  color: #526681;
+  color: var(--ink-secondary);
   cursor: pointer;
 }
 
 .status-filter strong { color: var(--ink); font-size: 25px; font-variant-numeric: tabular-nums; }
-.status-filter button:hover { border-color: #aac1f4; }
+.status-filter button:hover { border-color: var(--accent); }
 .status-filter button[aria-pressed="true"] {
   color: var(--primary);
   background: var(--accent-soft);
@@ -233,10 +233,10 @@ async function submitReview() {
 .inbox { container-type: inline-size; padding: 0 22px; }
 .filters, .filters label { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 14px; }
 .filters { padding: 18px 0; }
-.filters select { width: auto; min-width: 106px; padding: 8px 10px; border: 1px solid #cad5e3; border-radius: 8px; }
+.filters select { width: auto; min-width: 106px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; }
 .filters button { margin-left: auto; }
-.count, .empty, .review-dialog header p { color: #65758c; font-size: 14px; }
-.empty { margin: 0; border-top: 1px solid #e7ecf3; padding: 48px 0; text-align: center; }
+.count, .empty, .review-dialog header p { color: var(--muted); font-size: 14px; }
+.empty { margin: 0; border-top: 1px solid var(--line); padding: 48px 0; text-align: center; }
 .inbox > .success, .inbox > .error { margin: 0 0 16px; }
 .review-dialog {
   margin: auto;
@@ -250,14 +250,14 @@ async function submitReview() {
   overflow-wrap: anywhere;
 }
 
-.review-dialog::backdrop { background: rgb(20 36 64 / 42%); }
+.review-dialog::backdrop { background: rgb(20 36 32 / 42%); }
 .review-dialog form { display: grid; gap: 16px; min-width: 0; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 6px; }
 .review-dialog h2 { margin: 0; font-size: 20px; }
 .review-dialog p { margin: 6px 0 0; font-size: 14px; }
-.review-dialog .field textarea { width: 100%; padding: 10px 12px; border: 1px solid #cad5e3; border-radius: 8px; color: var(--ink); background: #fff; }
+.review-dialog .field textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink); background: var(--surface); }
 .review-dialog .field textarea:focus { border-color: var(--primary); outline: 2px solid rgb(42 92 72 / 14%); }
-.details { padding: 14px; background: #f5f8fc; border-radius: 8px; line-height: 1.6; }
+.details { padding: 14px; background: var(--surface-soft); border-radius: 8px; line-height: 1.6; }
 .details p { white-space: pre-wrap; }
 
 @container (max-width: 680px) {
