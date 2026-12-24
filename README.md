@@ -110,8 +110,11 @@ flowchart LR
 ```sh
 ./mvnw verify
 npm --prefix frontend ci
+npm --prefix frontend test
 npm --prefix frontend run build
 ```
+
+前端测试使用 Vitest 和 Testing Library，按角色、标签和可见文本断言对话、确认卡片、接口错误和权限视图。`npm --prefix frontend test` 失败时进程以非零状态退出。
 
 `./mvnw verify` 运行完整后端测试，包括 MySQL 用例。本机有 Docker 时会启动一次性 MySQL 8.4 容器，库名为 `approval_test`。也可设置 `APPROVAL_TEST_JDBC`、`APPROVAL_TEST_USER` 和 `APPROVAL_TEST_PASSWORD` 覆盖到另一套**独立空测试库**。测试拒绝连接业务库或演示库 `enterprise_ai_agent`。没有 Docker 且未设置 JDBC 时，MySQL 用例失败，跳过不会被当成完整通过。CI 使用独立 MySQL 服务，并在这些用例被跳过时失败。详见 [CI](.github/workflows/ci.yml) 和 [数据库结构](src/main/resources/schema.sql)。
 
