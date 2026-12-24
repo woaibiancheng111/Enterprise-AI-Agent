@@ -55,6 +55,31 @@ describe("AgentWorkbench", () => {
     vi.mocked(streamPolicyAnswer).mockReset();
   });
 
+  it("opens the two-step leave policy from the demo shortcut without starting an application", async () => {
+    const user = userEvent.setup();
+    vi.mocked(requestGatewayTool).mockResolvedValue(gatewayResponse({
+      responseType: "KNOWLEDGE",
+      executionStatus: "SUCCEEDED",
+      decision: "ALLOW",
+      riskLevel: "LOW",
+      toolName: null,
+      targetEmployeeId: null,
+      targetEmployeeName: null,
+      reason: "制度查询",
+      confirmationRequired: false,
+      confirmationToken: null,
+      expiresAt: null,
+      content: "任意天数均由直属主管初审，HR 考勤专员终审。"
+    }));
+    await renderWorkbench();
+
+    await user.click(screen.getByRole("button", { name: /查找请假制度.*主管.*HR/ }));
+
+    expect(requestGatewayTool).toHaveBeenCalledWith("请按公司制度说明请假审批流程", expect.any(String));
+    expect(await screen.findByText(/任意天数均由直属主管初审/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "确认执行" })).not.toBeInTheDocument();
+  });
+
   it("sends a question and shows the confirmation card for a write action", async () => {
     const user = userEvent.setup();
     vi.mocked(requestGatewayTool).mockResolvedValue(gatewayResponse());

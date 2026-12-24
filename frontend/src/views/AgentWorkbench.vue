@@ -174,7 +174,7 @@ onActivated(async () => {
 
 const policySuggestions = computed(() => {
   if (demo?.value) return [
-    { title: "查找请假制度", hint: "不同天数对应的审批人", icon: BookOpenText, run: () => sendMessage("请按公司制度说明请假审批流程") },
+    { title: "查找请假制度", hint: "直属主管初审，HR 终审", icon: BookOpenText, run: () => sendMessage("请按公司制度说明请假审批流程") },
     { title: "报销规定", hint: "加班打车所需凭证", icon: ReceiptText, run: () => sendMessage("工作日加班打车需要什么凭证？") },
     { title: "考勤制度", hint: "弹性工作制的签到时间", icon: CalendarDays, run: () => sendMessage("弹性工作制的签到时间是什么？") }
   ];
@@ -199,7 +199,7 @@ const suggestions = computed(() => {
     onBehalf.value
       ? { title: "查询员工余额", hint: "在目录中选择员工", icon: CalendarDays, run: () => router.push({ name: "people" }) }
       : { title: "查询假期余额", hint: "查看当前可用天数", icon: CalendarDays, run: () => sendMessage("查一下我的假期余额") },
-    { title: onBehalf.value ? "代办报销" : "申请报销", hint: "填写费用类型和金额", icon: ReceiptText,
+    { title: onBehalf.value ? "代办报销" : "申请报销", hint: "填写类型、金额和用途", icon: ReceiptText,
       run: () => router.push({ name: "people", query: { action: "reimbursement" } }) }
   ];
 });
