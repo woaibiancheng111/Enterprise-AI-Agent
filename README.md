@@ -110,8 +110,11 @@ flowchart LR
 ```sh
 ./mvnw verify
 npm --prefix frontend ci
+npm --prefix frontend test
 npm --prefix frontend run build
 ```
+
+前端测试使用 Vitest 和 Testing Library，按角色、标签和可见文本断言对话、确认卡片、接口错误和权限视图。`npm --prefix frontend test` 失败时进程以非零状态退出。
 
 真实数据库测试需要**独立空测试库**。配置 `APPROVAL_TEST_JDBC`、`APPROVAL_TEST_USER` 和 `APPROVAL_TEST_PASSWORD` 后再运行 Maven。未设置 JDBC 地址时会跳过相应用例。详见 [CI](.github/workflows/ci.yml) 和 [数据库结构](src/main/resources/schema.sql)。
 
