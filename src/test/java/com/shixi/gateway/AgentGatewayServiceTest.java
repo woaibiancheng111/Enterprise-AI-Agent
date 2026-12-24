@@ -136,9 +136,9 @@ class AgentGatewayServiceTest {
     @Test
     void confirmationKeepsTraceAndCanOnlyExecuteOnce() {
         ToolAccessDecision confirmable = confirmableDecision();
-        String message = "我想申请交通费报销 80 元";
+        String message = "我想申请交通费报销 80 元，说明：12月交通费";
         when(policyService.evaluate(USER, message)).thenReturn(confirmable);
-        var draft = new ToolArgumentParser.Reimbursement("TRANSPORT", 80.0);
+        var draft = new ToolArgumentParser.Reimbursement("TRANSPORT", 80.0, "12月交通费");
         when(orchestrationService.executeApplication("applyReimbursement", draft, "E001"))
                 .thenReturn(ToolOrchestrationService.ToolExecutionResult.text("applyReimbursement", "报销已提交"));
 
@@ -165,7 +165,7 @@ class AgentGatewayServiceTest {
                 "张三",
                 "权限已变化"
         );
-        String message = "我想申请交通费报销 80 元";
+        String message = "我想申请交通费报销 80 元，说明：12月交通费";
         when(policyService.evaluate(USER, message)).thenReturn(confirmable, denied);
 
         AgentGatewayService.GatewayToolResponse pending = gatewayService.handle(message, "chat-1");
@@ -180,7 +180,7 @@ class AgentGatewayServiceTest {
     @Test
     void cancellationKeepsTraceAndPermanentlyInvalidatesToken() {
         ToolAccessDecision confirmable = confirmableDecision();
-        String message = "我想申请交通费报销 80 元";
+        String message = "我想申请交通费报销 80 元，说明：12月交通费";
         when(policyService.evaluate(USER, message)).thenReturn(confirmable);
 
         AgentGatewayService.GatewayToolResponse pending = gatewayService.handle(message, "chat-1");

@@ -33,6 +33,14 @@ public class ToolArgumentParser {
     private static final Pattern MONEY = Pattern.compile(QUANTITY + "(?:元|块|rmb)", Pattern.CASE_INSENSITIVE);
     private static final Pattern MONEY_FORMAT = Pattern.compile("(?:\\d+|\\d{1,3}(?:,\\d{3})+)(?:\\.\\d{1,2}0*)?");
     private static final Pattern LEAVE_REASON = Pattern.compile("(?:原因|事由|理由)\\s*[：:是为]\\s*(.+)", Pattern.DOTALL);
+    private static final Pattern EXPENSE_PURPOSE = Pattern.compile("(?:说明|用途|事由|原因)\\s*[：:是为]\\s*(.+)", Pattern.DOTALL);
+    private static final Pattern EXPENSE_FILLER = Pattern.compile(
+            "帮员工|替员工|给员工|为员工|帮我|我想|我要|申请|报销|办理|提交|发起|替我|给我|员工");
+    private static final String[] BARE_EXPENSE_LABELS = {
+            "交通费", "差旅费", "餐费", "办公费", "打车费", "办公用品", "其他费用", "车费", "其他", "费用"
+    };
+    /** 旧版助手报销曾把说明写成这句固定文本；新申请不能再使用它。 */
+    public static final String LEGACY_ASSISTANT_EXPENSE_DESCRIPTION = "由智能工具调用根据用户描述创建";
     private static final Pattern LEAVE_APPLICATION_ID = applicationIdPattern("L");
     private static final Pattern REIMBURSEMENT_APPLICATION_ID = applicationIdPattern("R");
 
@@ -163,6 +171,47 @@ public class ToolArgumentParser {
     }
 
     /**
+     * 报销说明必须来自员工自己的用途。只写出类型和金额时返回空，由调用方追问，
+     * 不能再落到旧的固定文本。
+     */
+    public Optional<String> extractReimbursementPurpose(String message) {
+        if (message == null || message.isBlank()) {
+            return Optional.empty();
+        }
+        Matcher labeled = EXPENSE_PURPOSE.matcher(message);
+        if (labeled.find()) {
+            return usableExpensePurpose(labeled.group(1));
+        }
+        String leftover = MONEY.matcher(message).replaceAll(" ");
+        leftover = leftover.replaceAll("(?i)E\\d{3,}", " ");
+        leftover = EXPENSE_FILLER.matcher(leftover).replaceAll(" ");
+        leftover = leftover.replaceAll("[，,。.!！？?：:；;、]", " ").replaceAll("\\s+", " ").strip();
+        if (leftover.isEmpty()) {
+            return Optional.empty();
+        }
+        String remainder = leftover;
+        for (String label : BARE_EXPENSE_LABELS) {
+            remainder = remainder.replace(label, "");
+        }
+        remainder = remainder.replaceAll("\\s+", "");
+        if (remainder.isEmpty()) {
+            return Optional.empty();
+        }
+        return usableExpensePurpose(leftover);
+    }
+
+    private Optional<String> usableExpensePurpose(String purpose) {
+        if (purpose == null) {
+            return Optional.empty();
+        }
+        String normalized = purpose.strip();
+        if (normalized.isEmpty() || LEGACY_ASSISTANT_EXPENSE_DESCRIPTION.equals(normalized)) {
+            return Optional.empty();
+        }
+        return Optional.of(normalized);
+    }
+
+    /**
      * 假期类型没有兜底值：类型直接决定扣哪个余额池，猜错等于扣错池子，
      * 所以和日期、天数一样，抽不到就返回空，由调用方追问。
      */
@@ -208,7 +257,14 @@ public class ToolArgumentParser {
             if (amount <= 0 || amount > 9_999_999_999.99) {
                 return new Incomplete("缺少有效金额。请写明一笔报销金额，例如“申请交通费报销 80 元”。");
             }
-            return new Reimbursement(detectReimbursementType(message), amount);
+            Optional<String> purpose = extractReimbursementPurpose(message);
+            if (purpose.isEmpty()) {
+                return new Incomplete("还差报销说明。请写明这笔费用的用途，例如“12 月交通费”。");
+            }
+            if (purpose.get().length() > 512) {
+                return new Incomplete("报销说明不能超过 512 个字符。");
+            }
+            return new Reimbursement(detectReimbursementType(message), amount, purpose.get());
         }
         if (!"applyLeave".equals(toolName)) {
             throw new IllegalArgumentException("不支持的申请类型");
@@ -243,7 +299,7 @@ public class ToolArgumentParser {
     public sealed interface ApplicationDraft permits Leave, Reimbursement, Incomplete {}
     public record Leave(String type, String start, String end, int days, String reason,
                         boolean relativeDate) implements ApplicationDraft {}
-    public record Reimbursement(String type, double amount) implements ApplicationDraft {}
+    public record Reimbursement(String type, double amount, String description) implements ApplicationDraft {}
     public record Incomplete(String reason) implements ApplicationDraft {}
 
     private Optional<String> firstMatch(Pattern pattern, String message) {

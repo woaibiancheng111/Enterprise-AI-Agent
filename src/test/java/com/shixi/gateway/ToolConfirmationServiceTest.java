@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ToolConfirmationServiceTest {
-    private static final Reimbursement DRAFT = new Reimbursement("TRANSPORT", 80);
+    private static final Reimbursement DRAFT = new Reimbursement("TRANSPORT", 80, "12月交通费");
 
     private static final CurrentUser USER =
             new CurrentUser("U001", "zhangsan", "E001", "张三", "EMPLOYEE");

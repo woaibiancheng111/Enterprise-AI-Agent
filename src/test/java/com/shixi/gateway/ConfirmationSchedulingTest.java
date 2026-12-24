@@ -16,7 +16,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConfirmationSchedulingTest {
-    private static final Reimbursement DRAFT = new Reimbursement("TRANSPORT", 80);
+    private static final Reimbursement DRAFT = new Reimbursement("TRANSPORT", 80, "12月交通费");
     @Configuration
     @EnableScheduling
     @Import(ToolConfirmationService.class)

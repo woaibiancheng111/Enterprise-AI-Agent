@@ -49,12 +49,12 @@ class ToolOrchestrationServiceTest {
     @Test
     void executesOnlyTheApprovedToolEvenWhenMessageMentionsOthers() {
         when(employeeServiceTools.applyReimbursement("E001", "TRANSPORT", 80.0,
-                "由智能工具调用根据用户描述创建", null))
+                "加班打车", null))
                 .thenReturn(new EmployeeServiceTools.ReimbursementResult(true, "报销申请已提交", "R0008"));
 
         Optional<ToolOrchestrationService.ToolExecutionResult> result = service.executeApprovedTool(
                 "applyReimbursement",
-                "查一下我的假期余额并申请交通费报销 80 元",
+                "查一下我的假期余额并申请交通费报销 80 元，说明：加班打车",
                 "E001"
         );
 
@@ -236,6 +236,18 @@ class ToolOrchestrationServiceTest {
                 .applyReimbursement(anyString(), anyString(), anyDouble(), anyString(), nullable(String.class));
     }
 
+    @Test
+    void asksForExpensePurposeInsteadOfUsingFixedDescription() {
+        Optional<ToolOrchestrationService.ToolExecutionResult> result =
+                service.executeApprovedTool("applyReimbursement", "帮我申请交通费报销 80 元", "E001");
+
+        assertTrue(result.isPresent());
+        assertTrue(result.get().content().contains("还差报销说明"));
+        assertFalse(result.get().fulfilled());
+        verify(employeeServiceTools, never())
+                .applyReimbursement(anyString(), anyString(), anyDouble(), anyString(), nullable(String.class));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"-80元", "负 80 元", "- 80元", "0元", "1,23元", "8.123元", "50元和80元"})
     void invalidOrAmbiguousAmountsNeverCreateAnExpense(String amount) {
@@ -249,10 +261,10 @@ class ToolOrchestrationServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {"1,234.56 元", "1，234.56元", "1234.56元"})
     void groupedExpenseAmountsKeepAllDigits(String amount) {
-        when(employeeServiceTools.applyReimbursement("E001", "TRANSPORT", 1234.56, "由智能工具调用根据用户描述创建", null))
+        when(employeeServiceTools.applyReimbursement("E001", "TRANSPORT", 1234.56, "12月交通费", null))
                 .thenReturn(new EmployeeServiceTools.ReimbursementResult(true, "报销申请已提交", "R0001"));
 
-        var result = service.executeApprovedTool("applyReimbursement", "帮员工 E001 报销交通费" + amount, "E001").orElseThrow();
+        var result = service.executeApprovedTool("applyReimbursement", "帮员工 E001 报销12月交通费" + amount, "E001").orElseThrow();
 
         assertTrue(result.fulfilled());
         assertTrue(result.content().contains("R0001"));

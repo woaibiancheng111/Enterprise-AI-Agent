@@ -39,6 +39,7 @@ class WorkflowControllerTest {
     private final ReimbursementApplicationMapper reimbursements = mock(ReimbursementApplicationMapper.class);
     private final EmployeeBusinessService service = new EmployeeBusinessService(employees,
             mock(LeaveBalanceMapper.class), mock(LeaveApplicationMapper.class), reimbursements,
+            mock(com.shixi.business.mapper.ApplicationIdentityLockMapper.class),
             new com.shixi.business.service.ApprovalService(mock(com.shixi.business.mapper.ApprovalMapper.class), employees),
             org.mockito.Mockito.mock(com.shixi.integration.OutboundEvents.class));
     private final ToolAuditService audit = mock(ToolAuditService.class);

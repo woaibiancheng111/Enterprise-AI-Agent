@@ -52,7 +52,14 @@ CREATE TABLE IF NOT EXISTS leave_applications (
   reviewer_id VARCHAR(64) NULL,
   review_comment VARCHAR(512) NULL,
   reviewed_at DATETIME NULL,
+  -- 完全相同的待审批或已通过请假仍由唯一索引挡住；日期重叠由提交事务锁定员工行后检查。
+  active_leave_identity VARCHAR(191) GENERATED ALWAYS AS (
+    CASE WHEN status IN ('PENDING', 'APPROVED') THEN
+      CONCAT(employee_id, CHAR(31), leave_type, CHAR(31), start_date, CHAR(31), end_date)
+    ELSE NULL END
+  ) STORED,
   PRIMARY KEY (application_id),
+  UNIQUE KEY uk_leave_active_identity (active_leave_identity),
   KEY idx_leave_applications_employee (employee_id),
   KEY idx_leave_applications_apply_date (apply_date),
   CONSTRAINT fk_leave_applications_employee
@@ -71,7 +78,22 @@ CREATE TABLE IF NOT EXISTS reimbursement_applications (
   reviewer_id VARCHAR(64) NULL,
   review_comment VARCHAR(512) NULL,
   reviewed_at DATETIME NULL,
+  -- 待审批报销，以及未填发票号的已通过报销，占用同一员工、类型、金额和说明；驳回后释放。
+  active_expense_identity VARCHAR(600) GENERATED ALWAYS AS (
+    CASE WHEN status = 'PENDING'
+           OR (status = 'APPROVED' AND (invoice_number IS NULL OR invoice_number = '')) THEN
+      CONCAT(employee_id, CHAR(31), type, CHAR(31), amount, CHAR(31), description)
+    ELSE NULL END
+  ) STORED,
+  -- 发票号在待审批和已通过期间不可复用；驳回后释放。
+  active_invoice_identity VARCHAR(191) GENERATED ALWAYS AS (
+    CASE WHEN invoice_number IS NOT NULL AND invoice_number <> '' AND status IN ('PENDING', 'APPROVED') THEN
+      CONCAT(employee_id, CHAR(31), invoice_number)
+    ELSE NULL END
+  ) STORED,
   PRIMARY KEY (application_id),
+  UNIQUE KEY uk_reimbursement_active_expense (active_expense_identity),
+  UNIQUE KEY uk_reimbursement_active_invoice (active_invoice_identity),
   KEY idx_reimbursement_applications_employee (employee_id),
   KEY idx_reimbursement_applications_apply_date (apply_date),
   CONSTRAINT fk_reimbursement_applications_employee
@@ -154,6 +176,17 @@ CREATE TABLE IF NOT EXISTS employee_managers (
   manager_id VARCHAR(32) NOT NULL,
   FOREIGN KEY (employee_id) REFERENCES employees(employee_id),
   FOREIGN KEY (manager_id) REFERENCES employees(employee_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 业务身份锁。历史库若已有重复的有效申请，申请表无法直接加唯一索引，
+-- 仍用本表挡住新的重复提交；回填时每个身份只保留最早一张申请。
+-- 请假日期重叠不能靠唯一索引表达，提交时锁定员工行后再检查。
+CREATE TABLE IF NOT EXISTS application_identity_locks (
+  lock_kind VARCHAR(32) NOT NULL,
+  identity_key CHAR(64) NOT NULL,
+  application_id VARCHAR(32) NOT NULL,
+  PRIMARY KEY (lock_kind, identity_key),
+  KEY idx_application_identity_locks_application (application_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS confirmation_guard (
