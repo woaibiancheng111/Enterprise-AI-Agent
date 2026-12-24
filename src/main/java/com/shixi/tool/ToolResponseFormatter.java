@@ -184,6 +184,12 @@ public class ToolResponseFormatter {
     }
 
     public String reimbursementApplied(String employeeId, String applicationId, String type, double amount) {
+        return reimbursementApplied(employeeId, applicationId, type, amount, null);
+    }
+
+    public String reimbursementApplied(String employeeId, String applicationId, String type, double amount,
+                                       String description) {
+        String purpose = description == null || description.isBlank() ? "" : "\n- 说明：" + description;
         return """
                 已调用工具：`applyReimbursement`
 
@@ -191,9 +197,9 @@ public class ToolResponseFormatter {
                 - 申请编号：%s
                 - 员工：%s
                 - 类型：%s
-                - 金额：%.2f 元
+                - 金额：%.2f 元%s
                 - 状态：待审批
-                """.formatted(applicationId, employeeLabel(employeeId), reimbursementTypeLabel(type), amount);
+                """.formatted(applicationId, employeeLabel(employeeId), reimbursementTypeLabel(type), amount, purpose);
     }
 
     public String reimbursementFailed(String employeeId, String reason, String type, double amount) {
@@ -223,7 +229,9 @@ public class ToolResponseFormatter {
             case ToolArgumentParser.Leave leave -> "**%s · %d 天**  \n%s 至 %s".formatted(
                     leaveTypeLabel(leave.type()), leave.days(), leave.start(), leave.end());
             case ToolArgumentParser.Reimbursement expense -> String.format(java.util.Locale.ROOT,
-                    "**%s报销 · %.2f 元**", reimbursementTypeLabel(expense.type()), expense.amount());
+                    "**%s报销 · %.2f 元**  \n说明：%s",
+                    reimbursementTypeLabel(expense.type()), expense.amount(),
+                    expense.description() == null ? "" : expense.description());
             case ToolArgumentParser.Incomplete missing -> missing.reason();
         };
     }

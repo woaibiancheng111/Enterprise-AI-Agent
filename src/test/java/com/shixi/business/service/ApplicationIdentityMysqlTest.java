@@ -272,6 +272,22 @@ class ApplicationIdentityMysqlTest {
     }
 
     @Test
+    void legacyFixedDescriptionDoesNotBlockANewPurposeClaim() {
+        var legacy = submitExpense("TRANSPORT", "80.00", "由智能工具调用根据用户描述创建", null);
+        approveExpense(legacy.applicationId());
+        var purpose = submitExpense("TRANSPORT", "80.00", "12月交通费", null);
+        var samePurpose = submitExpense("TRANSPORT", "80.00", "12月交通费", null);
+        var spacedPurpose = submitExpense("TRANSPORT", "80.00", "12 月交通费", null);
+
+        assertTrue(legacy.success());
+        assertTrue(purpose.success());
+        assertFalse(samePurpose.success());
+        assertEquals(purpose.applicationId(), samePurpose.applicationId());
+        assertTrue(spacedPurpose.success());
+        assertEquals(3, countExpenses());
+    }
+
+    @Test
     void approvedReimbursementBlocksALaterIdenticalExpenseWithoutInvoice() {
         var first = submitExpense("TRANSPORT", "80.00", "打车", null);
         approveExpense(first.applicationId());

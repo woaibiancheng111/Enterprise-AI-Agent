@@ -112,6 +112,19 @@ class ToolArgumentParserTest {
     }
 
     @Test
+    void extractsExpensePurposeAndRejectsBareTypeOrLegacyText() {
+        assertEquals("12月交通费", parser.extractReimbursementPurpose("报销12月交通费80元").orElseThrow());
+        assertEquals("加班打车", parser.extractReimbursementPurpose("申请交通费报销 80 元，说明：加班打车").orElseThrow());
+        assertTrue(parser.extractReimbursementPurpose("帮我申请交通费报销 80 元").isEmpty());
+        assertTrue(parser.extractReimbursementPurpose("说明：由智能工具调用根据用户描述创建").isEmpty());
+        assertTrue(parser.prepareApplication("applyReimbursement", "我想申请交通费报销 80 元")
+                instanceof ToolArgumentParser.Incomplete);
+        var draft = (ToolArgumentParser.Reimbursement) parser.prepareApplication(
+                "applyReimbursement", "我想申请交通费报销 80 元，说明：12月交通费");
+        assertEquals("12月交通费", draft.description());
+    }
+
+    @Test
     void reportsWhetherRelativeDateWasUsed() {
         assertTrue(parser.usesRelativeDate("我明天请假"));
         assertFalse(parser.usesRelativeDate("我 2026-05-12 请假"));

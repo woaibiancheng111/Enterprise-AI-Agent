@@ -32,7 +32,7 @@ class SharedConfirmationTest {
     void sharedCapacityAndOneWinner() throws Exception {
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(source());
         var user = new CurrentUser(UUID.randomUUID().toString(), "test", "E001", "测试", "EMPLOYEE");
-        var draft = new ToolArgumentParser.Reimbursement("MEAL", 35.5);
+        var draft = new ToolArgumentParser.Reimbursement("MEAL", 35.5, "午餐");
         var a = instance();
         var b = instance();
         var token = a.create(user, "申请餐费报销", null, "trace", "chat", draft).token();

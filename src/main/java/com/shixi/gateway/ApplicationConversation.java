@@ -29,7 +29,10 @@ public class ApplicationConversation {
     record Fields(String original, String employee, String tool, String date, Integer days,
                   String type, String reason, Double amount) {
         String render() {
-            if ("applyReimbursement".equals(tool)) return type + (amount == null ? "" : " " + java.math.BigDecimal.valueOf(amount).toPlainString() + "元");
+            if ("applyReimbursement".equals(tool)) {
+                String rendered = type + (amount == null ? "" : " " + java.math.BigDecimal.valueOf(amount).toPlainString() + "元");
+                return reason == null || reason.isBlank() ? rendered : rendered + " 说明：" + reason;
+            }
             return date + " " + (days == null ? "" : days + "天") + " " + type + " 原因：" + reason;
         }
     }
@@ -50,7 +53,8 @@ public class ApplicationConversation {
                 default -> "办公费";
             };
         }
-        return new Fields(old.original(), old.employee(), old.tool(), "", null, type, "",
+        String purpose = parser.extractReimbursementPurpose(value).orElse(old.reason() == null ? "" : old.reason());
+        return new Fields(old.original(), old.employee(), old.tool(), "", null, type, purpose,
                 parser.extractAmount(value).orElse(old.amount()));
     }
 
@@ -81,7 +85,9 @@ public class ApplicationConversation {
         if ("default-user".equals(chat)) return null;
         String value = message.replaceAll("\\s+", "").replaceFirst("^(?:改成|改为|换成)", "");
         boolean leave = LEAVE.matcher(value).matches();
-        if (!leave && !EXPENSE.matcher(value).matches()) return null;
+        boolean expenseField = EXPENSE.matcher(value).matches();
+        boolean purposeFill = !leave && !expenseField && !value.isBlank() && !independentRequest(message);
+        if (!leave && !expenseField && !purposeFill) return null;
         var rows = db.queryForList("""
                 SELECT payload FROM application_conversations
                 WHERE user_id=? AND chat_id=? AND expires_ms > UNIX_TIMESTAMP()*1000.0 FOR UPDATE
@@ -89,7 +95,8 @@ public class ApplicationConversation {
         if (rows.isEmpty()) return null;
         try {
             Fields old = json.readValue(rows.getFirst(), Fields.class);
-            if (leave != "applyLeave".equals(old.tool())) return null;
+            if (purposeFill && !"applyReimbursement".equals(old.tool())) return null;
+            if (!purposeFill && leave != "applyLeave".equals(old.tool())) return null;
             Fields next = merge(old, value);
             if (parser.prepareApplication(next.tool(), next.render()) instanceof ToolArgumentParser.Incomplete) {
                 save(user, chat, next);
@@ -100,5 +107,15 @@ public class ApplicationConversation {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("无法读取会话草稿", e);
         }
+    }
+
+    private boolean independentRequest(String message) {
+        return ToolArgumentParser.hasApplicationId(message)
+                || message.contains("请假")
+                || message.contains("年假")
+                || message.contains("余额")
+                || message.contains("查询")
+                || message.contains("？")
+                || message.contains("?");
     }
 }

@@ -160,14 +160,20 @@ public class ToolOrchestrationService {
     }
 
     private ToolExecutionResult applyReimbursement(Reimbursement draft, String employeeId) {
+        if (draft.description() == null || draft.description().isBlank()
+                || ToolArgumentParser.LEGACY_ASSISTANT_EXPENSE_DESCRIPTION.equals(draft.description().strip())) {
+            return ToolExecutionResult.unfulfilled("applyReimbursement",
+                    "还差报销说明。请写明这笔费用的用途，例如“12 月交通费”。");
+        }
         var result = employeeServiceTools.applyReimbursement(
-                employeeId, draft.type(), draft.amount(), "由智能工具调用根据用户描述创建", null);
+                employeeId, draft.type(), draft.amount(), draft.description().strip(), null);
         if (!result.isSuccess()) {
             return ToolExecutionResult.unfulfilled("applyReimbursement",
                     formatter.reimbursementFailed(employeeId, result.getMessage(), draft.type(), draft.amount()));
         }
         return ToolExecutionResult.text("applyReimbursement",
-                formatter.reimbursementApplied(employeeId, result.getApplicationId(), draft.type(), draft.amount()));
+                formatter.reimbursementApplied(employeeId, result.getApplicationId(), draft.type(), draft.amount(),
+                        draft.description().strip()));
     }
 
     private String timeAnswer() {
