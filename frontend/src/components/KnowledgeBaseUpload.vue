@@ -197,7 +197,7 @@ async function onDelete(filename: string): Promise<void> {
 .drop-area { display: flex; position: relative; width: 100%; min-height: 66px; align-items: center; gap: 12px; padding: 13px; border: 1px dashed #bfccdd; border-radius: 9px; color: #64758d; background: #fafbfd; text-align: left; cursor: pointer; }
 .drop-area:hover, .drop-area.dragging { border-color: #7192d0; background: #f4f7fd; }
 .drop-area:disabled { opacity: .65; cursor: progress; }
-.upload-icon, .file-mark { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 8px; color: #3762ab; background: #edf3ff; }
+.upload-icon, .file-mark { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 8px; color: #3762ab; background: var(--accent-soft); }
 .drop-area strong, .drop-area small { display: block; }
 .drop-area strong { color: #3b4e68; font-size: 12px; font-weight: 610; }
 .drop-area small { margin-top: 4px; color: #8491a3; font-size: 10px; line-height: 1.45; }

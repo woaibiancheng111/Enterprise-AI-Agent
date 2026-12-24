@@ -63,7 +63,7 @@ const statusLabel = computed(() => {
   gap: 12px 24px;
   padding: 20px 0;
   border-top: 1px solid #e7ecf3;
-  color: #1c3049;
+  color: var(--ink);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -80,7 +80,7 @@ const statusLabel = computed(() => {
 
 .record strong { font-size: 15px; }
 .record p { margin: 0; color: #435773; font-size: 14px; white-space: pre-wrap; }
-.review { margin-top: 5px; padding-left: 12px; border-left: 2px solid #cbdaf6; }
+.review { margin-top: 5px; padding-left: 12px; border-left: 3px solid var(--accent); }
 .metadata, .applicant span { color: #65758c; font-size: 13px; }
 .metadata { display: flex; flex-wrap: wrap; gap: 3px 18px; }
 .actions { display: flex; align-items: center; align-self: start; gap: 8px; }

@@ -204,9 +204,9 @@ async function submitReview() {
 </script>
 
 <style scoped>
-.approvals { container-type: inline-size; color: #1c3049; }
+.approvals { container-type: inline-size; color: var(--ink); }
 .status-filter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
-.status-filter button, .inbox { border: 1px solid #e1e7ef; border-radius: 14px; background: #fff; }
+.status-filter button, .inbox { border: 1px solid var(--line); border-radius: 14px; background: #fff; }
 .status-filter button {
   display: flex;
   align-items: center;
@@ -219,9 +219,16 @@ async function submitReview() {
   cursor: pointer;
 }
 
-.status-filter strong { color: #1c3049; font-size: 25px; font-variant-numeric: tabular-nums; }
+.status-filter strong { color: var(--ink); font-size: 25px; font-variant-numeric: tabular-nums; }
 .status-filter button:hover { border-color: #aac1f4; }
-.status-filter button[aria-pressed="true"] { color: #235bd6; background: #eff5ff; border-color: #235bd6; }
+.status-filter button[aria-pressed="true"] {
+  color: var(--primary);
+  background: var(--accent-soft);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+  transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
 .status-filter button[aria-pressed="true"] strong { color: inherit; }
 .inbox { container-type: inline-size; padding: 0 22px; }
 .filters, .filters label { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 14px; }
@@ -237,7 +244,7 @@ async function submitReview() {
   border-radius: 14px;
   width: min(520px, calc(100% - 32px));
   border: 0;
-  color: #1c3049;
+  color: var(--ink);
   max-height: calc(100dvh - 32px);
   overflow: auto;
   overflow-wrap: anywhere;
@@ -248,8 +255,8 @@ async function submitReview() {
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 6px; }
 .review-dialog h2 { margin: 0; font-size: 20px; }
 .review-dialog p { margin: 6px 0 0; font-size: 14px; }
-.review-dialog .field textarea { width: 100%; padding: 10px 12px; border: 1px solid #cad5e3; border-radius: 8px; color: #1c3049; background: #fff; }
-.review-dialog .field textarea:focus { border-color: #235bd6; outline: 2px solid rgb(35 91 214 / 14%); }
+.review-dialog .field textarea { width: 100%; padding: 10px 12px; border: 1px solid #cad5e3; border-radius: 8px; color: var(--ink); background: #fff; }
+.review-dialog .field textarea:focus { border-color: var(--primary); outline: 2px solid rgb(42 92 72 / 14%); }
 .details { padding: 14px; background: #f5f8fc; border-radius: 8px; line-height: 1.6; }
 .details p { white-space: pre-wrap; }
 

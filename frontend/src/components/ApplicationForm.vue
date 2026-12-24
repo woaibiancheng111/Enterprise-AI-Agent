@@ -142,7 +142,7 @@ async function submit() {
   padding: 24px;
   border-radius: 14px;
   border: 0;
-  color: #1c3049;
+  color: var(--ink);
   width: min(520px, calc(100% - 32px));
   max-height: calc(100dvh - 32px);
   overflow: auto;
@@ -162,8 +162,8 @@ fieldset { margin: 0; padding: 0; border: 0; }
   padding: 10px 12px;
   border: 1px solid #cad5e3;
   border-radius: 8px;
-  color: #1c3049;
+  color: var(--ink);
   background: #fff;
 }
-.field input:focus, .field select:focus, .field textarea:focus { border-color: #235bd6; outline: 2px solid rgb(35 91 214 / 14%); }
+.field input:focus, .field select:focus, .field textarea:focus { border-color: var(--primary); outline: 2px solid rgb(42 92 72 / 14%); }
 </style>
