@@ -21,4 +21,4 @@
 
 审批接口仍接收 APPROVED 或 REJECTED。前端依据 `application.approval.canReview` 显示操作，服务端独立校验身份和当前节点。单步通过后单据仍为 PENDING，最后一步才更新为 APPROVED。任一步驳回都结束流程并退还已预占的假期。提交请假时传入 autoApprove=true 会得到 403。
 
-运行 `mvn test` 检查规则边界。完整数据库测试需要专用的空 MySQL 测试库。设置 APPROVAL_TEST_JDBC、APPROVAL_TEST_USER 和 APPROVAL_TEST_PASSWORD 后运行 `mvn -Dtest=ApprovalServiceTest test`。测试创建表并回滚业务数据。
+运行 `./mvnw verify` 检查规则边界和完整数据库用例。有 Docker 时会启动一次性 MySQL 8.4 测试库；也可设置 APPROVAL_TEST_JDBC、APPROVAL_TEST_USER 和 APPROVAL_TEST_PASSWORD 指向专用空库 `approval_test`。不要指向业务库或演示库。测试创建表并回滚业务数据。

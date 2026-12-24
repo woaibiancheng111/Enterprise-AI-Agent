@@ -1,10 +1,10 @@
 package com.shixi.gateway;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shixi.ApprovalTestDatabase;
 import com.shixi.security.CurrentUser;
 import com.shixi.tool.ToolArgumentParser;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -17,8 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SharedConfirmationTest {
     private DriverManagerDataSource source() {
-        return new DriverManagerDataSource(System.getenv("APPROVAL_TEST_JDBC"),
-                System.getenv("APPROVAL_TEST_USER"), System.getenv("APPROVAL_TEST_PASSWORD"));
+        return ApprovalTestDatabase.dataSource();
     }
 
     private ToolConfirmationService instance() {
@@ -28,7 +27,6 @@ class SharedConfirmationTest {
     }
 
     @Test
-    @EnabledIfEnvironmentVariable(named="APPROVAL_TEST_JDBC", matches=".+")
     void sharedCapacityAndOneWinner() throws Exception {
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(source());
         var user = new CurrentUser(UUID.randomUUID().toString(), "test", "E001", "测试", "EMPLOYEE");

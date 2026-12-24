@@ -11,7 +11,6 @@ import com.shixi.rag.service.HybridSearchService;
 import com.shixi.security.*;
 import com.shixi.tool.KnowledgeBaseTools;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -19,7 +18,6 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -32,7 +30,6 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-@EnabledIfEnvironmentVariable(named="APPROVAL_TEST_JDBC", matches=".+")
 class KnowledgeAndDirectoryTest {
     @TempDir Path folder;
     private JdbcTemplate db;
@@ -40,8 +37,7 @@ class KnowledgeAndDirectoryTest {
 
     @BeforeEach
     void database() {
-        var ds = new DriverManagerDataSource(System.getenv("APPROVAL_TEST_JDBC"),
-                System.getenv("APPROVAL_TEST_USER"), System.getenv("APPROVAL_TEST_PASSWORD"));
+        var ds = ApprovalTestDatabase.dataSource();
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(ds);
         db = new JdbcTemplate(ds);
         tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
