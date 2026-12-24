@@ -38,7 +38,7 @@ class PolicyRetrievalTest {
 
     private static final List<Case> CASES = List.of(
             new Case("年假最多能结转几天", "hr-leave-rules", "结转 3 天"),
-            new Case("请按公司制度说明请假审批流程", "hr-leave-rules", "单签审批"),
+            new Case("请按公司制度说明请假审批流程", "hr-leave-rules", "HR 考勤专员"),
             new Case("试用期员工离职要提前几天", "resignation-procedure", "提前 3 天"),
             new Case("公司多久能开具离职证明", "resignation-procedure", "15 日内"),
             new Case("年度体检安排在几月", "employee-benefits", "9-10 月"),

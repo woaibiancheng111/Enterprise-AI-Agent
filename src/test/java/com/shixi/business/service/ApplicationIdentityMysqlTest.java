@@ -48,6 +48,7 @@ class ApplicationIdentityMysqlTest {
     private EmployeeBusinessService service;
     private String employeeId;
     private String managerId;
+    private String hrId;
 
     @BeforeEach
     void setUp() {
@@ -76,10 +77,13 @@ class ApplicationIdentityMysqlTest {
                 org.mockito.Mockito.mock(com.shixi.integration.OutboundEvents.class));
         employeeId = "D" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
         managerId = "M" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+        hrId = "H" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
         jdbc.update("INSERT INTO employees VALUES (?,?,?,?,?,?,?)",
                 employeeId, "申请人", "技术", "员工", "", "", "2020-01-01");
         jdbc.update("INSERT INTO employees VALUES (?,?,?,?,?,?,?)",
                 managerId, "主管", "技术", "主管", "", "", "2018-01-01");
+        jdbc.update("INSERT INTO employees VALUES (?,?,?,?,?,?,?)",
+                hrId, "HR专员", "人力资源", "考勤专员", "", "", "2017-01-01");
         jdbc.update("INSERT INTO employee_managers VALUES (?,?)", employeeId, managerId);
         jdbc.update("INSERT INTO leave_balances VALUES (?,?,?,?,?)", employeeId, 10, 5, 0, 0);
     }
@@ -452,6 +456,9 @@ class ApplicationIdentityMysqlTest {
     private void approveLeave(String applicationId) {
         CurrentUserContext.set(new CurrentUser("U-" + managerId, "manager", managerId, "主管", "MANAGER"));
         tx.executeWithoutResult(status -> service.reviewLeaveApplication(applicationId, "APPROVED", "同意", "U-" + managerId));
+        CurrentUserContext.clear();
+        CurrentUserContext.set(new CurrentUser("U-" + hrId, "hr", hrId, "HR", "HR"));
+        tx.executeWithoutResult(status -> service.reviewLeaveApplication(applicationId, "APPROVED", "备案", "U-" + hrId));
         CurrentUserContext.clear();
     }
 
