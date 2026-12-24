@@ -1,6 +1,6 @@
 # 请假与报销审批 v1
 
-表单与助手共用同一个业务事务。提交时把节点和版本写入 `approval_steps`。旧待办首次处理时按 v1 补齐，历史终态单据保留原结果。所有支持的假种共用同一请假审批链，事假不占余额。
+表单与助手共用同一个业务事务。提交时把节点和版本写入 `approval_steps`。已有审批步骤的单据继续沿用原节点。没有步骤的旧待办首次处理时按当前规则补齐，历史终态单据保留原结果。所有支持的假种共用同一请假审批链，事假不占余额。
 
 | 条件 | 依次审批 |
 | --- | --- |
@@ -13,7 +13,7 @@
 1. 先在业务库执行 [schema.sql](../src/main/resources/schema.sql) 建表。启用 Spring SQL 初始化时启动会自动执行。已有数据库新增 `employee_managers` 和 `approval_steps` 两张表。
 2. 管理员在用户管理中为已绑定工号的独立账号配置 MANAGER、DIRECTOR、HR、HR_LEAD、FINANCE。总监按员工表的部门匹配，HR 和财务按岗位跨部门处理。每人每单只能审批一次，申请人不能自审。请假只需主管与 HR 两个岗位；报销大额仍需要总监。
 3. 由组织数据维护方写入直属主管关系。例如 `INSERT INTO employee_managers(employee_id, manager_id) VALUES ('E001','E005');`。主管变更时更新对应关系。没有主管映射或缺少审批人时，申请会停留在待审批状态。系统不会自动放行。
-4. 仅在隔离演示库中可执行 [approval-demo.sql](approval-demo.sql) 给张三配置示例账号和关系。使用演示密码登录 demo_manager、demo_finance 依次处理张三的 2,500 元报销。请假任意天数均由 demo_manager 与 hr_admin 两关处理。生产环境禁止导入演示账号。
+4. 仅在隔离演示库中可执行 [approval-demo.sql](approval-demo.sql) 给张三配置示例账号和关系。使用演示密码依次登录 `demo_manager`、`demo_director`、`demo_finance`，处理张三的 2,500 元报销。请假任意天数均由 demo_manager 与 hr_admin 两关处理。生产环境禁止导入演示账号。
 
 ## 验证
 

@@ -67,6 +67,9 @@ frontend/vite.config.d.ts
 
 ### Private interview material (keep technical docs tracked) ###
 /*面试集训手册.md
+docs/*.html
+docs/expense-preview.png
+docs/expense-trace.png
 docs/interview-guide.md
 docs/project-story-study-guide.md
 docs/*.doc
@@ -83,6 +86,7 @@ output/
 
 ### Local tool binaries ###
 tools/qdrant/
+.github/modernize/
 
 ### OS ###
 Thumbs.db

@@ -11,6 +11,14 @@ docker compose -f compose.demo.yml ps
 
 默认打开 <http://127.0.0.1:18081/>，账号和审批步骤见[快速体验](../README.md#快速体验)。端口冲突时设置 `DEMO_PORT`。访问 `/readyz` 应返回 `demo: true` 和 `searchMode: bm25`。演示无需模型密钥，重启后端后需要重新登录。要验证三级审批、重试与去重，请按[投递演示](../README.md#演示审批与投递)启动带接收端的组合。
 
+## 验证演示环境
+
+访问 [就绪检查](http://127.0.0.1:18081/readyz)，应看到 `service=enterprise-ai-agent`、`status=UP`、`demo=true`。自定义端口时，先用 `docker compose -f compose.demo.yml port frontend 80` 确认映射。
+
+在停止服务前，按 [README 的回归步骤](../README.md#演示环境回归)运行脚本。它会写入测试申请和工单。若要核对投递重试，另用[接收端组合](../README.md#演示审批与投递)，无需真实平台凭据。
+
+验证完成后可停止演示，数据卷会保留。
+
 ```sh
 docker compose -f compose.demo.yml down
 ```
@@ -134,5 +142,21 @@ docker compose -f docker-compose.yml -f compose.hr.yml -f compose.delivery.yml l
 - 大文件上传失败时，确认单个 Markdown 文件不超过 10 MiB，并检查反向代理或网关的请求体限制。
 
 `.env` 和 `application-local.yml` 由 Git 忽略。Docker 构建只复制运行需要的代码和资源。Maven 打包时排除本地覆盖配置，分发 JAR 时通过环境变量或外部配置文件提供运行参数。
+
+## 升级后验证
+
+- 升级前备份数据库。新版本添加 `application_identity_locks` 与申请表生成列。启动日志若提示跳过唯一索引，先核查历史有效单的重复和日期重叠，再决定如何处理原记录。旧单已有的审批节点保持不变。
+- 业务模式使用 Spring Boot 3.5.11 与 Spring AI 1.0.9。演示模式关闭模型自动配置，单独运行演示无法验证 DashScope。先确认业务探针返回 `demo=false` 和 `searchMode=hybrid`，再用隔离库上传一份虚构制度，核对向量数量、检索来源、同步回答和 SSE 结束事件。
+- OpenAPI 接口文档使用 `knife4j-openapi3-jakarta-spring-boot-starter:5.0.0`（托管 `springdoc-openapi-starter-webmvc-ui:2.10.2`），并在 `pom.xml` 的 `<dependencyManagement>` 中先于 `spring-ai-bom:1.0.9` 锁定 `swagger-annotations-jakarta:2.2.56`，避免被降级为 `2.2.30`。Knife4j 5.0.0 排除了 `org.webjars:swagger-ui`，文档页面位于 `/api/doc.html`，规范地址为 `/api/v3/api-docs`（含 `/api/v3/api-docs/default` 与 `/api/v3/api-docs/swagger-config`）。`JwtAuthenticationInterceptor` 已放行 `DispatcherType.ERROR`，防止公开端点异常被误转换为 401。
+- Maven 依赖已清理：移除未使用的 `dashscope-sdk-java:2.22.14` 与 `spring-ai-starter-mcp-client`，并移除显式的 `com.github.victools:jsonschema-generator:4.38.0` 覆盖，由 `spring-ai-bom:1.0.9` 统一对齐至 `4.37.0`。前端 `frontend/Dockerfile` 已移除 `# syntax=docker/dockerfile:1.7`，并已清理旧脚本 `scripts/ui-redesign-capture.mjs`。
+- Compose 的 Qdrant 服务端镜像已从 `qdrant/qdrant:v1.9.1` 升级为 `qdrant/qdrant:v1.13.6`，与 Spring AI `1.0.9` 引入的 `io.qdrant:client:1.13.0` 版本匹配，不再触发版本不兼容警告。如升级已有 `v1.9.1` 数据卷，正式升级前请先备份集合，在独立实例上验证恢复、索引和检索。
+- Windows 上如 `DeliveryTest` 在创建 JDK HTTP 客户端时出现 `Unable to establish loopback connection`，且栈包含 `UnixDomainSockets.connect`，可用短路径作临时目录。以下设置只传给本次 Maven 测试进程（完整后端验证含 262 项测试及 9 项必跑 MySQL 用例）。
+
+```powershell
+$socketDir = Join-Path $PWD 'target\sockets'
+New-Item -ItemType Directory -Force -Path $socketDir | Out-Null
+.\mvnw.cmd "-DargLine=-Djdk.net.unixdomain.tmpdir=$socketDir" verify
+python scripts/require-mysql-tests.py
+```
 
 [返回项目首页](../README.md) · [架构与接口](architecture.md)

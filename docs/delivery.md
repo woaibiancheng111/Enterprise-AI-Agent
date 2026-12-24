@@ -2,7 +2,7 @@
 
 ## 本地验收
 
-在 Windows 项目根目录运行以下命令。需要 JDK 21、Maven、PowerShell 7、Python 3.10+ 和可运行 Linux 容器的 Docker。首次运行需要下载依赖和 MySQL 8.4 镜像。演示使用一次性数据库，接收端仅绑定本机，不需要企业账号和模型密钥。
+在 Windows 项目根目录运行以下命令。需要 JDK 21、PowerShell 7、Python 3.10+ 和可运行 Linux 容器的 Docker。脚本通过仓库内的 Maven Wrapper（`.\mvnw.cmd`）构建后端，首次运行需要下载依赖和 MySQL 8.4 镜像。演示使用一次性数据库，接收端仅绑定本机，不需要企业账号和模型密钥。
 
 ```powershell
 pwsh -NoProfile -File ./scripts/run-bridge-demo.ps1

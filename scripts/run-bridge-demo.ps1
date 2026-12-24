@@ -2,7 +2,7 @@ param([switch]$KeepRunning, [switch]$SkipBuild, [int]$Port = 18771)
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 if (!$SkipBuild) {
-    mvn.cmd -DskipTests package
+    .\mvnw.cmd -DskipTests package
     if ($LASTEXITCODE -ne 0) { throw 'Maven package failed' }
 }
 $jar = Get-ChildItem target -Filter 'enterprise-ai-agent-*.jar' | Select-Object -First 1

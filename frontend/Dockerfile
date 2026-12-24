@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 # 第一阶段：构建 Vue 静态资源
 FROM node:22-alpine AS build
 WORKDIR /app
