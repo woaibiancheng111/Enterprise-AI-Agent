@@ -2,6 +2,7 @@ package com.shixi.business.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.MybatisSqlSessionFactoryBuilder;
+import com.shixi.ApprovalTestDatabase;
 import com.shixi.business.mapper.*;
 import com.shixi.security.CurrentUser;
 import com.shixi.security.CurrentUserContext;
@@ -10,9 +11,7 @@ import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 import java.math.BigDecimal;
@@ -46,10 +45,8 @@ class ApprovalServiceTest {
     }
 
     @Test
-    @EnabledIfEnvironmentVariable(named = "APPROVAL_TEST_JDBC", matches = ".+")
     void mysqlWorkflow() throws Exception {
-        var db = new DriverManagerDataSource(System.getenv("APPROVAL_TEST_JDBC"),
-                System.getenv("APPROVAL_TEST_USER"), System.getenv("APPROVAL_TEST_PASSWORD"));
+        var db = ApprovalTestDatabase.dataSource();
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(db);
         var config = new MybatisConfiguration();
         config.setEnvironment(new Environment("test", new JdbcTransactionFactory(), db));

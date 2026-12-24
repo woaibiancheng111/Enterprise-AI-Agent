@@ -22,4 +22,4 @@
 
 ## 回归验证
 
-使用独立空 MySQL 库，按 [审批测试说明](approval.md) 配置 APPROVAL_TEST_JDBC、APPROVAL_TEST_USER 和 APPROVAL_TEST_PASSWORD 后运行 mvn test。未设置数据库地址时跳过真实数据库用例。SharedConfirmationTest 验证独立连接竞争，TicketWorkflowTest 验证处理链和权限，GatewayBusinessFlowTest 验证字段补全及预览。
+按 [审批测试说明](approval.md) 运行 `./mvnw verify`。有 Docker 时使用一次性 MySQL 测试库；也可设置 APPROVAL_TEST_JDBC 覆盖。未提供 Docker 且未设置数据库地址时，真实数据库用例失败，不会静默跳过。SharedConfirmationTest 验证独立连接竞争，TicketWorkflowTest 验证处理链和权限，GatewayBusinessFlowTest 验证字段补全及预览。
