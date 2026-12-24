@@ -2,7 +2,7 @@ package com.shixi.mcp;
 
 import com.shixi.tool.KnowledgeBaseTools;
 import com.shixi.tool.TimeTools;
-import org.springframework.ai.autoconfigure.mcp.server.McpServerProperties;
+import org.springframework.ai.mcp.server.autoconfigure.McpServerProperties;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;

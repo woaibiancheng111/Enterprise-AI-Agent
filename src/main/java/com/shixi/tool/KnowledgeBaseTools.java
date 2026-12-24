@@ -7,6 +7,7 @@ import lombok.Data;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -19,7 +20,8 @@ public class KnowledgeBaseTools {
     private final KnowledgeDocumentLoader knowledgeDocumentLoader;
 
     public KnowledgeBaseTools(
-            EnhancedRagService enhancedRagService,
+            // Spring AI 创建聊天模型时先收集 MCP 工具。实际检索时再解析依赖聊天模型的 RAG 服务。
+            @Lazy EnhancedRagService enhancedRagService,
             KnowledgeDocumentLoader knowledgeDocumentLoader) {
         this.enhancedRagService = enhancedRagService;
         this.knowledgeDocumentLoader = knowledgeDocumentLoader;

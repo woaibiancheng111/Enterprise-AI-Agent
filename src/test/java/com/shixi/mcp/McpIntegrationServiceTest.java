@@ -2,9 +2,10 @@ package com.shixi.mcp;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.autoconfigure.mcp.server.McpServerProperties;
-import org.springframework.ai.model.function.FunctionCallback;
+import org.springframework.ai.mcp.server.autoconfigure.McpServerProperties;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
+import org.springframework.ai.tool.definition.ToolDefinition;
 
 import java.util.List;
 import java.util.Map;
@@ -38,7 +39,7 @@ class McpIntegrationServiceTest {
 
     @Test
     void rejectsUnknownTool() {
-        when(provider.getToolCallbacks()).thenReturn(new FunctionCallback[0]);
+        when(provider.getToolCallbacks()).thenReturn(new ToolCallback[0]);
 
         assertThrows(IllegalArgumentException.class, () -> service.callTool("dropDatabase", Map.of()));
     }
@@ -46,7 +47,7 @@ class McpIntegrationServiceTest {
     @Test
     void executesReadOnlyToolAndReportsItsDomain() {
         // 先把桩工具建好再 thenReturn：在 thenReturn 参数里嵌套 mock 会让 Mockito 认为上一段 stubbing 未完成
-        FunctionCallback[] tools = {stubTool("getCurrentDate", "获取当前日期", "2026-05-08")};
+        ToolCallback[] tools = {stubTool("getCurrentDate", "获取当前日期", "2026-05-08")};
         when(provider.getToolCallbacks()).thenReturn(tools);
 
         McpIntegrationService.McpCallResponse response = service.callTool("getCurrentDate", Map.of());
@@ -59,7 +60,7 @@ class McpIntegrationServiceTest {
 
     @Test
     void groupsToolsByDomainAndSortsThem() {
-        FunctionCallback[] callbacks = {
+        ToolCallback[] callbacks = {
                 stubTool("searchKnowledgeBase", "检索知识库", "{}"),
                 stubTool("getCurrentDate", "获取当前日期", "{}"),
                 stubTool("getEmployeeInfo", "查询员工信息", "{}")
@@ -76,7 +77,7 @@ class McpIntegrationServiceTest {
     @Test
     void statusReportsRegisteredToolCountAndDomains() {
         server.setName("enterprise-mcp-server");
-        FunctionCallback[] callbacks = {
+        ToolCallback[] callbacks = {
                 stubTool("getCurrentDate", "获取当前日期", "{}"),
                 stubTool("getEmployeeInfo", "查询员工信息", "{}")
         };
@@ -96,7 +97,7 @@ class McpIntegrationServiceTest {
         server.setName("local-test");
         server.setType(McpServerProperties.ServerType.ASYNC);
         server.setSseMessageEndpoint("/messages");
-        when(provider.getToolCallbacks()).thenReturn(new FunctionCallback[0]);
+        when(provider.getToolCallbacks()).thenReturn(new ToolCallback[0]);
 
         McpIntegrationService.McpStatus status = service.status();
 
@@ -108,11 +109,13 @@ class McpIntegrationServiceTest {
         assertEquals(0, status.toolCount());
     }
 
-    private FunctionCallback stubTool(String name, String description, String output) {
-        FunctionCallback callback = mock(FunctionCallback.class);
-        when(callback.getName()).thenReturn(name);
-        when(callback.getDescription()).thenReturn(description);
-        when(callback.getInputTypeSchema()).thenReturn("{\"type\":\"object\"}");
+    private ToolCallback stubTool(String name, String description, String output) {
+        ToolCallback callback = mock(ToolCallback.class);
+        ToolDefinition definition = mock(ToolDefinition.class);
+        when(definition.name()).thenReturn(name);
+        when(definition.description()).thenReturn(description);
+        when(definition.inputSchema()).thenReturn("{\"type\":\"object\"}");
+        when(callback.getToolDefinition()).thenReturn(definition);
         when(callback.call(org.mockito.ArgumentMatchers.anyString())).thenReturn(output);
         return callback;
     }
