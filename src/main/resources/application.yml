@@ -45,17 +45,13 @@ mybatis-plus:
 
 # OpenAPI 文档：只扫描 controller 包，避免把内部服务的 record 也生成成接口模型
 springdoc:
-  swagger-ui:
-    path: /swagger-ui.html
-    tags-sorter: alpha
-    operations-sorter: alpha
   api-docs:
     path: /v3/api-docs
   group-configs:
     - group: 'default'
       paths-to-match: '/**'
       packages-to-scan: com.shixi.controller
-# knife4j 提供中文版 Swagger UI，访问 /api/swagger-ui.html
+# knife4j 5.x 提供中文版 OpenAPI UI，访问 /api/doc.html
 knife4j:
   enable: true
   setting:

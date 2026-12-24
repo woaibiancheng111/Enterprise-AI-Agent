@@ -1,6 +1,7 @@
 package com.shixi.security;
 
 import com.shixi.business.service.AuthService;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
@@ -19,7 +20,9 @@ public class JwtAuthenticationInterceptor implements AsyncHandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        if ("OPTIONS".equalsIgnoreCase(request.getMethod()) || isPublicPath(request)) {
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())
+                || request.getDispatcherType() == DispatcherType.ERROR
+                || isPublicPath(request)) {
             return true;
         }
 
