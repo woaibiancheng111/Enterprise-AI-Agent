@@ -139,8 +139,12 @@ public class EmployeeBusinessService {
             return new LeaveApplicationResult(false, "请假类型不支持：" + normalizedLeaveType, null);
         }
         boolean reserveBalance = !"PERSONAL".equals(normalizedLeaveType);
-        LeaveApplicationEntity existingLeave = findActiveLeave(
-                normalizedEmployeeId, normalizedLeaveType, startDate, endDate);
+        // 唯一索引无法表达日期区间重叠。先锁员工行，同一员工的请假提交在事务内串行执行。
+        if (employeeMapper.lockEmployeeId(normalizedEmployeeId) == null) {
+            return new LeaveApplicationResult(false, "员工不存在", null);
+        }
+        LeaveApplicationEntity existingLeave = findOverlappingLeave(
+                normalizedEmployeeId, startDate, endDate);
         if (existingLeave != null) {
             return duplicateLeave(existingLeave);
         }
@@ -160,7 +164,7 @@ public class EmployeeBusinessService {
         String leaveKey = ApplicationIdentity.leaveKey(
                 normalizedEmployeeId, normalizedLeaveType, startDate, endDate);
         LeaveApplicationResult lostRace = claimLeave(leaveKey, applicationId,
-                normalizedEmployeeId, normalizedLeaveType, startDate, endDate);
+                normalizedEmployeeId, startDate, endDate);
         if (lostRace != null) {
             return lostRace;
         }
@@ -198,8 +202,8 @@ public class EmployeeBusinessService {
             if (reserved) {
                 leaveBalanceMapper.release(normalizedEmployeeId, normalizedLeaveType, days);
             }
-            LeaveApplicationEntity winner = findActiveLeave(
-                    normalizedEmployeeId, normalizedLeaveType, startDate, endDate);
+            LeaveApplicationEntity winner = findOverlappingLeave(
+                    normalizedEmployeeId, startDate, endDate);
             if (winner != null) {
                 return duplicateLeave(winner);
             }
@@ -257,7 +261,7 @@ public class EmployeeBusinessService {
 
         BigDecimal normalizedAmount = amount.setScale(2);
         String normalizedDescription = description.strip();
-        ReimbursementApplicationEntity existingExpense = findPendingReimbursement(
+        ReimbursementApplicationEntity existingExpense = findActiveReimbursement(
                 normalizedEmployeeId, normalizedType, normalizedAmount, normalizedDescription);
         if (existingExpense != null) {
             return duplicateReimbursement(existingExpense, false);
@@ -292,7 +296,7 @@ public class EmployeeBusinessService {
             reimbursementApplicationMapper.insert(application);
         } catch (DuplicateKeyException duplicate) {
             identityLocks.deleteByApplicationId(applicationId);
-            ReimbursementApplicationEntity winner = findPendingReimbursement(
+            ReimbursementApplicationEntity winner = findActiveReimbursement(
                     normalizedEmployeeId, normalizedType, normalizedAmount, normalizedDescription);
             if (winner != null) {
                 return duplicateReimbursement(winner, false);
@@ -452,36 +456,37 @@ public class EmployeeBusinessService {
         application = reimbursementApplicationMapper.selectById(application.getApplicationId());
         if ("REJECTED".equals(normalizedDecision)) {
             identityLocks.deleteByApplicationId(application.getApplicationId());
-        } else {
+        } else if (application.getInvoiceNumber() != null && !application.getInvoiceNumber().isBlank()) {
+            // 已通过且带发票号的报销改由发票身份占用；无发票的已通过报销继续挡住相同费用。
             identityLocks.deleteKind(ApplicationIdentity.REIMBURSEMENT, application.getApplicationId());
         }
         events.reimbursement(application, normalizedDecision);
         return new ReviewResult(true, "报销申请已" + decisionLabel(normalizedDecision), toWorkflowApplication(application));
     }
 
-    private LeaveApplicationEntity findActiveLeave(String employeeId, String leaveType,
-                                                   LocalDate startDate, LocalDate endDate) {
-        List<LeaveApplicationEntity> matches = leaveApplicationMapper.selectList(
-                new LambdaQueryWrapper<LeaveApplicationEntity>()
-                        .eq(LeaveApplicationEntity::getEmployeeId, employeeId)
-                        .eq(LeaveApplicationEntity::getLeaveType, leaveType)
-                        .eq(LeaveApplicationEntity::getStartDate, startDate)
-                        .eq(LeaveApplicationEntity::getEndDate, endDate)
-                        .in(LeaveApplicationEntity::getStatus, "PENDING", "APPROVED")
-                        .orderByAsc(LeaveApplicationEntity::getApplyDate)
-                        .orderByAsc(LeaveApplicationEntity::getApplicationId));
-        return matches.isEmpty() ? null : matches.getFirst();
+    private LeaveApplicationEntity findOverlappingLeave(String employeeId, LocalDate startDate, LocalDate endDate) {
+        // REPEATABLE READ 下普通查询看不到并发事务刚提交的请假，重叠检查必须用锁定读。
+        List<LeaveApplicationEntity> matches = leaveApplicationMapper.lockOverlappingActive(
+                employeeId, startDate, endDate);
+        return matches == null || matches.isEmpty() ? null : matches.getFirst();
     }
 
-    private ReimbursementApplicationEntity findPendingReimbursement(String employeeId, String type,
-                                                                    BigDecimal amount, String description) {
+    private ReimbursementApplicationEntity findActiveReimbursement(String employeeId, String type,
+                                                                  BigDecimal amount, String description) {
         List<ReimbursementApplicationEntity> matches = reimbursementApplicationMapper.selectList(
                 new LambdaQueryWrapper<ReimbursementApplicationEntity>()
                         .eq(ReimbursementApplicationEntity::getEmployeeId, employeeId)
                         .eq(ReimbursementApplicationEntity::getType, type)
                         .eq(ReimbursementApplicationEntity::getAmount, amount)
                         .eq(ReimbursementApplicationEntity::getDescription, description)
-                        .eq(ReimbursementApplicationEntity::getStatus, "PENDING")
+                        .and(wrapper -> wrapper
+                                .eq(ReimbursementApplicationEntity::getStatus, "PENDING")
+                                .or(approved -> approved
+                                        .eq(ReimbursementApplicationEntity::getStatus, "APPROVED")
+                                        .and(invoice -> invoice
+                                                .isNull(ReimbursementApplicationEntity::getInvoiceNumber)
+                                                .or()
+                                                .eq(ReimbursementApplicationEntity::getInvoiceNumber, ""))))
                         .orderByAsc(ReimbursementApplicationEntity::getApplyDate)
                         .orderByAsc(ReimbursementApplicationEntity::getApplicationId));
         return matches.isEmpty() ? null : matches.getFirst();
@@ -499,25 +504,25 @@ public class EmployeeBusinessService {
     }
 
     private LeaveApplicationResult claimLeave(String leaveKey, String applicationId, String employeeId,
-                                              String leaveType, LocalDate startDate, LocalDate endDate) {
+                                              LocalDate startDate, LocalDate endDate) {
         if (tryInsertLock(ApplicationIdentity.LEAVE, leaveKey, applicationId)) {
             return null;
         }
-        LeaveApplicationEntity existing = resolveLeaveConflict(leaveKey, employeeId, leaveType, startDate, endDate);
+        LeaveApplicationEntity existing = resolveLeaveConflict(leaveKey, employeeId, startDate, endDate);
         if (existing != null) {
             return duplicateLeave(existing);
         }
         if (tryInsertLock(ApplicationIdentity.LEAVE, leaveKey, applicationId)) {
             return null;
         }
-        existing = resolveLeaveConflict(leaveKey, employeeId, leaveType, startDate, endDate);
+        existing = resolveLeaveConflict(leaveKey, employeeId, startDate, endDate);
         if (existing != null) {
             return duplicateLeave(existing);
         }
         throw new IllegalStateException("相同请假申请正在提交，请稍后查看已有申请");
     }
 
-    private LeaveApplicationEntity resolveLeaveConflict(String leaveKey, String employeeId, String leaveType,
+    private LeaveApplicationEntity resolveLeaveConflict(String leaveKey, String employeeId,
                                                         LocalDate startDate, LocalDate endDate) {
         // REPEATABLE READ 下普通查询看不到并发事务刚提交的申请，冲突后必须用锁定读。
         String holder = identityLocks.lockApplicationId(ApplicationIdentity.LEAVE, leaveKey);
@@ -528,7 +533,7 @@ public class EmployeeBusinessService {
             }
             identityLocks.deleteKey(ApplicationIdentity.LEAVE, leaveKey);
         }
-        return findActiveLeave(employeeId, leaveType, startDate, endDate);
+        return findOverlappingLeave(employeeId, startDate, endDate);
     }
 
     private ReimbursementResult claimReimbursement(String applicationId, String employeeId, String type,
@@ -585,12 +590,20 @@ public class EmployeeBusinessService {
         String holder = identityLocks.lockApplicationId(ApplicationIdentity.REIMBURSEMENT, expenseKey);
         if (holder != null) {
             ReimbursementApplicationEntity held = reimbursementApplicationMapper.lockById(holder);
-            if (held != null && "PENDING".equals(held.getStatus())) {
+            if (held != null && occupiesExpenseIdentity(held)) {
                 return held;
             }
             identityLocks.deleteKey(ApplicationIdentity.REIMBURSEMENT, expenseKey);
         }
-        return findPendingReimbursement(employeeId, type, amount, description);
+        return findActiveReimbursement(employeeId, type, amount, description);
+    }
+
+    private boolean occupiesExpenseIdentity(ReimbursementApplicationEntity application) {
+        if ("PENDING".equals(application.getStatus())) {
+            return true;
+        }
+        String invoice = application.getInvoiceNumber();
+        return "APPROVED".equals(application.getStatus()) && (invoice == null || invoice.isBlank());
     }
 
     private boolean tryInsertLock(String kind, String identityKey, String applicationId) {

@@ -139,9 +139,10 @@ public class SchemaMigrationService implements ApplicationRunner {
                   ELSE NULL END
                 ) STORED
                 """);
-        ensureColumn("reimbursement_applications", "pending_expense_identity", """
+        ensureColumn("reimbursement_applications", "active_expense_identity", """
                 VARCHAR(600) GENERATED ALWAYS AS (
-                  CASE WHEN status = 'PENDING' THEN
+                  CASE WHEN status = 'PENDING'
+                         OR (status = 'APPROVED' AND (invoice_number IS NULL OR invoice_number = '')) THEN
                     CONCAT(employee_id, CHAR(31), type, CHAR(31), amount, CHAR(31), description)
                   ELSE NULL END
                 ) STORED
@@ -161,11 +162,12 @@ public class SchemaMigrationService implements ApplicationRunner {
                   HAVING COUNT(*) > 1
                 ) duplicates
                 """);
-        ensureUniqueIndexIfClean("reimbursement_applications", "uk_reimbursement_pending_identity",
-                "pending_expense_identity", """
+        ensureUniqueIndexIfClean("reimbursement_applications", "uk_reimbursement_active_expense",
+                "active_expense_identity", """
                 SELECT COUNT(*) FROM (
                   SELECT 1 FROM reimbursement_applications
                   WHERE status = 'PENDING'
+                     OR (status = 'APPROVED' AND (invoice_number IS NULL OR invoice_number = ''))
                   GROUP BY employee_id, type, amount, description
                   HAVING COUNT(*) > 1
                 ) duplicates
@@ -227,14 +229,16 @@ public class SchemaMigrationService implements ApplicationRunner {
         for (Map<String, Object> row : expenses) {
             String applicationId = text(row.get("application_id"));
             String employeeId = text(row.get("employee_id"));
-            if ("PENDING".equals(text(row.get("status")))) {
+            String invoice = text(row.get("invoice_number"));
+            boolean approvedWithoutInvoice = "APPROVED".equals(text(row.get("status")))
+                    && (invoice == null || invoice.isBlank());
+            if ("PENDING".equals(text(row.get("status"))) || approvedWithoutInvoice) {
                 insertLock(ApplicationIdentity.REIMBURSEMENT, ApplicationIdentity.reimbursementKey(
                         employeeId,
                         text(row.get("type")),
                         amount(row.get("amount")),
                         text(row.get("description"))), applicationId);
             }
-            String invoice = text(row.get("invoice_number"));
             if (invoice != null && !invoice.isBlank()) {
                 insertLock(ApplicationIdentity.REIMBURSEMENT_INVOICE,
                         ApplicationIdentity.invoiceKey(employeeId, invoice.strip()), applicationId);

@@ -110,8 +110,56 @@ class ApplicationIdentityMysqlTest {
         assertTrue(submitLeave(START, START, "一天年假").success());
         assertTrue(submitLeave(START.plusDays(2), START.plusDays(2), "另一天年假").success());
         assertTrue(tx.execute(status -> service.applyLeave(
-                employeeId, "SICK", START, START, "病假")).success());
+                employeeId, "SICK", START.plusDays(3), START.plusDays(3), "病假")).success());
         assertEquals(3, countLeaves());
+    }
+
+    @Test
+    void adjacentLeaveDatesStillSubmit() {
+        assertTrue(submitLeave(START, START.plusDays(1), "两天年假").success());
+        assertTrue(submitLeave(START.plusDays(2), START.plusDays(2), "紧接着的一天").success());
+        assertEquals(2, countLeaves());
+    }
+
+    @Test
+    void overlappingLeaveAcrossTypesIsBlocked() {
+        var first = submitLeave(START, START.plusDays(2), "年假");
+        var overlap = tx.execute(status -> service.applyLeave(
+                employeeId, "SICK", START.plusDays(2), START.plusDays(3), "病假"));
+
+        assertTrue(first.success());
+        assertFalse(overlap.success());
+        assertEquals(first.applicationId(), overlap.applicationId());
+        assertTrue(overlap.message().contains(first.applicationId()));
+        assertEquals(1, countLeaves());
+        assertEquals(7, jdbc.queryForObject(
+                "SELECT annual_leave FROM leave_balances WHERE employee_id=?", Integer.class, employeeId));
+        assertEquals(5, jdbc.queryForObject(
+                "SELECT sick_leave FROM leave_balances WHERE employee_id=?", Integer.class, employeeId));
+    }
+
+    @Test
+    void rejectedOverlappingLeaveCanBeResubmitted() {
+        var first = submitLeave(START, START.plusDays(1), "先提交");
+        rejectLeave(first.applicationId());
+        var again = tx.execute(status -> service.applyLeave(
+                employeeId, "SICK", START.plusDays(1), START.plusDays(1), "驳回后改请病假"));
+
+        assertTrue(again.success());
+        assertNotEquals(first.applicationId(), again.applicationId());
+        assertEquals(2, countLeaves());
+    }
+
+    @Test
+    void approvedLeaveStillBlocksOverlappingDates() {
+        var first = submitLeave(START, START.plusDays(1), "年假");
+        approveLeave(first.applicationId());
+        var again = submitLeave(START.plusDays(1), START.plusDays(2), "重叠一天");
+
+        assertFalse(again.success());
+        assertEquals(first.applicationId(), again.applicationId());
+        assertTrue(again.message().contains("已通过"));
+        assertEquals(1, countLeaves());
     }
 
     @Test
@@ -164,6 +212,35 @@ class ApplicationIdentityMysqlTest {
     }
 
     @Test
+    void concurrentOverlappingLeaveConfirmationsCreateOneOrder() throws Exception {
+        CyclicBarrier start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            List<Future<EmployeeBusinessService.LeaveApplicationResult>> results = new ArrayList<>();
+            results.add(pool.submit(() -> {
+                start.await();
+                return submitLeave(START, START.plusDays(2), "并发年假");
+            }));
+            results.add(pool.submit(() -> {
+                start.await();
+                return tx.execute(status -> service.applyLeave(
+                        employeeId, "SICK", START.plusDays(1), START.plusDays(3), "并发病假"));
+            }));
+            var one = results.get(0).get();
+            var two = results.get(1).get();
+            assertNotEquals(one.success(), two.success());
+            String winner = one.success() ? one.applicationId() : two.applicationId();
+            String loserMessage = one.success() ? two.message() : one.message();
+            assertTrue(loserMessage.contains(winner));
+        }
+        assertEquals(1, countLeaves());
+        Integer annual = jdbc.queryForObject(
+                "SELECT annual_leave FROM leave_balances WHERE employee_id=?", Integer.class, employeeId);
+        Integer sick = jdbc.queryForObject(
+                "SELECT sick_leave FROM leave_balances WHERE employee_id=?", Integer.class, employeeId);
+        assertTrue((annual == 7 && sick == 5) || (annual == 10 && sick == 2));
+    }
+
+    @Test
     void samePendingReimbursementIsRejectedAndDifferentExpensePasses() {
         var first = submitExpense("TRANSPORT", "80.00", "由智能工具调用根据用户描述创建", null);
         var duplicate = submitExpense("TRANSPORT", "80.00", "由智能工具调用根据用户描述创建", null);
@@ -174,6 +251,7 @@ class ApplicationIdentityMysqlTest {
         assertFalse(duplicate.success());
         assertEquals(first.applicationId(), duplicate.applicationId());
         assertTrue(duplicate.message().contains(first.applicationId()));
+        assertTrue(duplicate.message().contains("所属月份"));
         assertTrue(otherAmount.success());
         assertTrue(otherDescription.success());
         assertEquals(3, countExpenses());
@@ -194,11 +272,18 @@ class ApplicationIdentityMysqlTest {
     }
 
     @Test
-    void approvedReimbursementAllowsALaterIdenticalExpenseWithoutInvoice() {
+    void approvedReimbursementBlocksALaterIdenticalExpenseWithoutInvoice() {
         var first = submitExpense("TRANSPORT", "80.00", "打车", null);
         approveExpense(first.applicationId());
         var later = submitExpense("TRANSPORT", "80.00", "打车", null);
-        assertTrue(later.success());
+        var distinguished = submitExpense("TRANSPORT", "80.00", "打车（2026年7月）", null);
+
+        assertFalse(later.success());
+        assertEquals(first.applicationId(), later.applicationId());
+        assertTrue(later.message().contains(first.applicationId()));
+        assertTrue(later.message().contains("已通过"));
+        assertTrue(later.message().contains("所属月份"));
+        assertTrue(distinguished.success());
         assertEquals(2, countExpenses());
     }
 
@@ -254,14 +339,83 @@ class ApplicationIdentityMysqlTest {
         } finally {
             jdbc.update("DELETE FROM application_identity_locks WHERE application_id IN (?, ?)", firstId, secondId);
             jdbc.update("DELETE FROM leave_applications WHERE application_id IN (?, ?)", firstId, secondId);
+            restoreUniqueIndexIfClean("leave_applications", "uk_leave_active_identity", "active_leave_identity", """
+                    SELECT COUNT(*) FROM (
+                      SELECT 1 FROM leave_applications
+                      WHERE status IN ('PENDING', 'APPROVED')
+                      GROUP BY employee_id, leave_type, start_date, end_date
+                      HAVING COUNT(*) > 1
+                    ) duplicates
+                    """);
+        }
+    }
+
+    @Test
+    void migrationKeepsHistoricalOverlappingLeaveAndBlocksANewOverlap() {
+        String firstId = "L" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+        String secondId = "L" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+        insertLegacyLeave(firstId, "ANNUAL", START.plusDays(20), START.plusDays(21));
+        insertLegacyLeave(secondId, "SICK", START.plusDays(21), START.plusDays(22));
+
+        try {
+            new SchemaMigrationService(jdbc).ensureApplicationIdentityUniqueness();
+            assertEquals(2, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM leave_applications WHERE application_id IN (?, ?)",
+                    Integer.class, firstId, secondId));
+
+            var third = submitLeave(START.plusDays(20), START.plusDays(22), "第三次重叠");
+            assertFalse(third.success());
+            assertTrue(third.message().contains(firstId) || third.message().contains(secondId));
+            assertEquals(2, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM leave_applications WHERE employee_id=? AND start_date>=?",
+                    Integer.class, employeeId, START.plusDays(20)));
+        } finally {
+            jdbc.update("DELETE FROM application_identity_locks WHERE application_id IN (?, ?)", firstId, secondId);
+            jdbc.update("DELETE FROM leave_applications WHERE application_id IN (?, ?)", firstId, secondId);
+        }
+    }
+
+    @Test
+    void migrationKeepsHistoricalApprovedExpenseDuplicatesAndBlocksAThirdCopy() {
+        dropIndexIfPresent("reimbursement_applications", "uk_reimbursement_active_expense");
+        jdbc.update("DELETE FROM application_identity_locks");
+        String firstId = "R" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+        String secondId = "R" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+        insertLegacyApprovedExpense(firstId);
+        insertLegacyApprovedExpense(secondId);
+
+        try {
+            new SchemaMigrationService(jdbc).ensureApplicationIdentityUniqueness();
+
             Integer uniqueIndexes = jdbc.queryForObject("""
                     SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
-                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'leave_applications'
-                      AND INDEX_NAME = 'uk_leave_active_identity'
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'reimbursement_applications'
+                      AND INDEX_NAME = 'uk_reimbursement_active_expense'
                     """, Integer.class);
-            if (uniqueIndexes == null || uniqueIndexes == 0) {
-                jdbc.execute("CREATE UNIQUE INDEX uk_leave_active_identity ON leave_applications (active_leave_identity)");
-            }
+            assertEquals(0, uniqueIndexes);
+            assertEquals(2, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM reimbursement_applications WHERE application_id IN (?, ?)",
+                    Integer.class, firstId, secondId));
+
+            var third = submitExpense("TRANSPORT", "80.00", "历史重复打车", null);
+            assertFalse(third.success());
+            assertTrue(third.message().contains(firstId) || third.message().contains(secondId));
+            assertEquals(2, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM reimbursement_applications WHERE employee_id=? AND description=?",
+                    Integer.class, employeeId, "历史重复打车"));
+        } finally {
+            jdbc.update("DELETE FROM application_identity_locks WHERE application_id IN (?, ?)", firstId, secondId);
+            jdbc.update("DELETE FROM reimbursement_applications WHERE application_id IN (?, ?)", firstId, secondId);
+            restoreUniqueIndexIfClean("reimbursement_applications", "uk_reimbursement_active_expense",
+                    "active_expense_identity", """
+                    SELECT COUNT(*) FROM (
+                      SELECT 1 FROM reimbursement_applications
+                      WHERE status = 'PENDING'
+                         OR (status = 'APPROVED' AND (invoice_number IS NULL OR invoice_number = ''))
+                      GROUP BY employee_id, type, amount, description
+                      HAVING COUNT(*) > 1
+                    ) duplicates
+                    """);
         }
     }
 
@@ -306,12 +460,47 @@ class ApplicationIdentityMysqlTest {
     }
 
     private void insertLegacyLeave(String applicationId, LocalDate day) {
+        insertLegacyLeave(applicationId, "ANNUAL", day, day);
+    }
+
+    private void insertLegacyLeave(String applicationId, String leaveType, LocalDate start, LocalDate end) {
+        int days = Math.toIntExact(end.toEpochDay() - start.toEpochDay() + 1);
         jdbc.update("""
                 INSERT INTO leave_applications (
                   application_id, employee_id, leave_type, start_date, end_date, days, reason,
                   status, balance_reserved, apply_date)
-                VALUES (?, ?, 'ANNUAL', ?, ?, 1, '历史重复', 'PENDING', 1, ?)
-                """, applicationId, employeeId, day, day, day);
+                VALUES (?, ?, ?, ?, ?, ?, '历史重复', 'PENDING', 1, ?)
+                """, applicationId, employeeId, leaveType, start, end, days, start);
+    }
+
+    private void insertLegacyApprovedExpense(String applicationId) {
+        jdbc.update("""
+                INSERT INTO reimbursement_applications (
+                  application_id, employee_id, type, amount, description, invoice_number,
+                  status, apply_date)
+                VALUES (?, ?, 'TRANSPORT', 80.00, '历史重复打车', NULL, 'APPROVED', ?)
+                """, applicationId, employeeId, START);
+    }
+
+    private void restoreUniqueIndexIfClean(String tableName, String indexName, String columnName, String duplicateSql) {
+        Integer uniqueIndexes = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?
+                """, Integer.class, tableName, indexName);
+        Integer duplicates = jdbc.queryForObject(duplicateSql, Integer.class);
+        if ((uniqueIndexes == null || uniqueIndexes == 0) && (duplicates == null || duplicates == 0)) {
+            jdbc.execute("CREATE UNIQUE INDEX " + indexName + " ON " + tableName + " (" + columnName + ")");
+        }
+    }
+
+    private void dropIndexIfPresent(String tableName, String indexName) {
+        Integer count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?
+                """, Integer.class, tableName, indexName);
+        if (count != null && count > 0) {
+            jdbc.execute("ALTER TABLE " + tableName + " DROP INDEX " + indexName);
+        }
     }
 
     private int countLeaves() {

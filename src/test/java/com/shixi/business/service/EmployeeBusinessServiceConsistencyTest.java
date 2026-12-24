@@ -43,6 +43,8 @@ class EmployeeBusinessServiceConsistencyTest {
     @BeforeEach
     void setUp() {
         when(employeeMapper.selectById("E001")).thenReturn(employee());
+        when(employeeMapper.lockEmployeeId("E001")).thenReturn("E001");
+        when(leaveApplicationMapper.lockOverlappingActive(any(), any(), any())).thenReturn(java.util.List.of());
     }
 
     @org.junit.jupiter.api.BeforeEach
