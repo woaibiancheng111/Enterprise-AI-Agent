@@ -23,9 +23,8 @@ public class ApprovalService {
     }
 
     static List<Step> leave(int days) {
-        if (days <= 2) return plan("MANAGER");
-        if (days <= 5) return plan("MANAGER", "DIRECTOR");
-        return plan("MANAGER", "DIRECTOR", "HR", "HR_LEAD");
+        // 请假统一两关：直属主管核准后由 HR 考勤专员终审，天数不再追加总监或 HR 负责人节点。
+        return plan("MANAGER", "HR");
     }
 
     static List<Step> expense(BigDecimal amount) {

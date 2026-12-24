@@ -25,9 +25,9 @@ docker compose -f compose.demo.yml port frontend 80
 | --- | --- | --- |
 | `zhangsan` | 员工张三 | 提交申请、查进度、确认工单结果 |
 | `demo_manager` | 张三的直属主管 | 首次审批、驳回并退还预占假期 |
-| `demo_director` | 部门总监 | 大额报销与 3 天以上请假加签 |
+| `demo_director` | 部门总监 | 大额报销加签 |
 | `demo_finance` | 财务 | 报销终审 |
-| `hr_admin`、`demo_hr_lead` | HR 考勤专员、HR 负责人 | 超过 5 天的请假依次核准。前者还负责服务台工单 |
+| `hr_admin` | HR 考勤专员 | 请假第二关核准，并负责服务台工单 |
 | `admin` | 系统管理员 | 管理账号、文档、同步和投递记录 |
 
 ### 用一笔报销走完审批

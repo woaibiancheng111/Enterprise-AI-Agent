@@ -30,10 +30,8 @@ class ApprovalServiceTest {
     void policyBoundaries() {
         assertEquals(List.of("MANAGER", "FINANCE"), roles(ApprovalService.expense(new BigDecimal("2000.00"))));
         assertEquals(List.of("MANAGER", "DIRECTOR", "FINANCE"), roles(ApprovalService.expense(new BigDecimal("2000.01"))));
-        assertEquals(List.of("MANAGER"), roles(ApprovalService.leave(2)));
-        assertEquals(List.of("MANAGER", "DIRECTOR"), roles(ApprovalService.leave(3)));
-        assertEquals(ApprovalService.leave(3), ApprovalService.leave(5));
-        assertEquals(List.of("MANAGER", "DIRECTOR", "HR", "HR_LEAD"), roles(ApprovalService.leave(6)));
+        assertEquals(List.of("MANAGER", "HR"), roles(ApprovalService.leave(2)));
+        assertEquals(ApprovalService.leave(2), ApprovalService.leave(8));
     }
 
     private List<String> roles(List<ApprovalMapper.Step> steps) {
@@ -96,14 +94,11 @@ class ApprovalServiceTest {
             LocalDate start = LocalDate.now();
             String leave = service.applyLeave("T1", "ANNUAL", start, start.plusDays(5), "休假").applicationId();
             login("T2", "MANAGER");
-            service.reviewLeaveApplication(leave, "APPROVED", "通过", "T2");
+            assertEquals("PENDING", service.reviewLeaveApplication(leave, "APPROVED", "通过", "T2").application().status());
             login("T3", "DIRECTOR");
-            service.reviewLeaveApplication(leave, "APPROVED", "通过", "T3");
+            assertThrows(ForbiddenException.class, () -> service.reviewLeaveApplication(leave, "APPROVED", "通过", "T3"));
             login("T4", "HR");
-            assertEquals("PENDING", service.reviewLeaveApplication(leave, "APPROVED", "通过", "T4").application().status());
-            assertEquals(4, service.findLeaveBalance("T1").orElseThrow().getAnnualLeave());
-            login("T5", "HR_LEAD");
-            assertEquals("REJECTED", service.reviewLeaveApplication(leave, "REJECTED", "退回", "T5").application().status());
+            assertEquals("REJECTED", service.reviewLeaveApplication(leave, "REJECTED", "退回", "T4").application().status());
             assertEquals(10, service.findLeaveBalance("T1").orElseThrow().getAnnualLeave());
             session.rollback();
         }
