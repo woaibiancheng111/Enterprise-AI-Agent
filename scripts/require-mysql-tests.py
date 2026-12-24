@@ -13,6 +13,11 @@ REQUIRED = {
     "com.shixi.business.service.ApprovalServiceTest": ["mysqlWorkflow"],
     "com.shixi.business.service.TicketWorkflowTest": ["lifecycleAndIsolation"],
     "com.shixi.gateway.SharedConfirmationTest": ["sharedCapacityAndOneWinner"],
+    "com.shixi.business.service.ApplicationIdentityMysqlTest": [
+        "concurrentLeaveConfirmationsCreateOneOrder",
+        "concurrentOverlappingLeaveConfirmationsCreateOneOrder",
+        "concurrentReimbursementConfirmationsCreateOneOrder",
+    ],
 }
 
 reports = Path("target/surefire-reports")

@@ -2,6 +2,7 @@ package com.shixi.business.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.MybatisSqlSessionFactoryBuilder;
+import com.shixi.ApprovalTestDatabase;
 import com.shixi.business.mapper.ApplicationIdentityLockMapper;
 import com.shixi.business.mapper.ApprovalMapper;
 import com.shixi.business.mapper.EmployeeMapper;
@@ -15,7 +16,6 @@ import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
 import org.springframework.core.io.ClassPathResource;
@@ -39,7 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@EnabledIfEnvironmentVariable(named = "APPROVAL_TEST_JDBC", matches = ".+")
 class ApplicationIdentityMysqlTest {
     private static final LocalDate START = LocalDate.of(2026, 6, 1);
 
@@ -52,8 +51,7 @@ class ApplicationIdentityMysqlTest {
 
     @BeforeEach
     void setUp() {
-        dataSource = new DriverManagerDataSource(System.getenv("APPROVAL_TEST_JDBC"),
-                System.getenv("APPROVAL_TEST_USER"), System.getenv("APPROVAL_TEST_PASSWORD"));
+        dataSource = ApprovalTestDatabase.dataSource();
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(dataSource);
         jdbc = new JdbcTemplate(dataSource);
         new SchemaMigrationService(jdbc).ensureApplicationIdentityUniqueness();
