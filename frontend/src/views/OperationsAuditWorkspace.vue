@@ -268,7 +268,7 @@ function toggleDetails(id: number): void {
 .metric-card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 11px; background: #fff; }
 .metric-card header { display: flex; align-items: center; gap: 10px; }
 .metric-icon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 9px; }
-.metric-icon.blue { color: #315aa2; background: #edf3ff; }
+.metric-icon.blue { color: #315aa2; background: var(--accent-soft); }
 .metric-icon.amber { color: #89642d; background: #fbf3e4; }
 .metric-icon.green { color: #367356; background: #edf6ef; }
 .metric-card h3 { margin: 0; color: #40536e; font-size: 12px; font-weight: 630; }

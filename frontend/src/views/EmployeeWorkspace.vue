@@ -225,10 +225,20 @@ async function onSubmitted(message: string) {
 <style scoped>
 .people, .applications { container-type: inline-size; }
 .employee-layout, .overview { display: grid; gap: 18px; align-items: start; min-width: 0; }
-.employee-layout { grid-template-columns: minmax(0, 1fr); color: #1c3049; }
+.employee-layout { grid-template-columns: minmax(0, 1fr); color: var(--ink); }
 .employee-layout.with-directory { grid-template-columns: minmax(230px, 25%) minmax(0, 1fr); }
 .overview { grid-template-columns: minmax(0, 1fr); }
-.panel { min-width: 0; padding: 22px; background: #fff; border: 1px solid #e1e7ef; border-radius: 14px; }
+.panel {
+  min-width: 0;
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--duration-normal) var(--ease-out);
+}
+
+.panel:hover { box-shadow: var(--shadow-md); }
 .panel h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .panel p, .overview > p { margin: 0; line-height: 1.6; font-size: 14px; overflow-wrap: anywhere; }
 .panel p, .contact, .balances dt, .applications header span { color: #5f718b; }
@@ -245,7 +255,7 @@ async function onSubmitted(message: string) {
   padding: 12px;
   border: 1px solid transparent;
   border-radius: 9px;
-  color: #1c3049;
+  color: var(--ink);
   background: #fff;
   font-size: 14px;
   cursor: pointer;
@@ -255,7 +265,7 @@ async function onSubmitted(message: string) {
 .directory-item span, .directory-item small { font-size: 13px; color: #60728b; }
 .directory-item small { grid-column: 1 / -1; }
 .directory-item:hover { background: #f5f8fe; }
-.directory-item[aria-pressed="true"] { background: #edf3ff; border-color: #c6d8fa; color: #235bd6; }
+.directory-item[aria-pressed="true"] { background: var(--accent-soft); border-color: #c6d8fa; color: var(--primary); }
 .profile header, .identity, .contact, .actions, .applications header { display: flex; align-items: center; gap: 12px; }
 .profile header, .applications header { justify-content: space-between; flex-wrap: wrap; }
 .identity { overflow-wrap: anywhere; }
@@ -265,10 +275,10 @@ async function onSubmitted(message: string) {
   padding: 9px 11px;
   border: 1px solid #cad5e3;
   border-radius: 8px;
-  color: #1c3049;
+  color: var(--ink);
   background: #fff;
 }
-.directory-filters input:focus, .directory-filters select:focus { border-color: #235bd6; outline: 2px solid rgb(35 91 214 / 14%); }
+.directory-filters input:focus, .directory-filters select:focus { border-color: var(--primary); outline: 2px solid rgb(42 92 72 / 14%); }
 .avatar {
   display: grid;
   place-items: center;
@@ -276,7 +286,7 @@ async function onSubmitted(message: string) {
   height: 48px;
   flex: none;
   font-size: 21px;
-  color: #235bd6;
+  color: var(--primary);
   background: #eaf1ff;
   border-radius: 50%;
 }

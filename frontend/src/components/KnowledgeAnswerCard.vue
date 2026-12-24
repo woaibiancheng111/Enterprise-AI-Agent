@@ -40,7 +40,14 @@ const answer = computed(() => {
 </script>
 
 <style scoped>
-.answer-body { color: #35465d; font-size: 13px; line-height: 1.85; overflow-wrap: anywhere; overflow-x: auto; }
+.answer-body {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  overflow-x: auto;
+}
 .answer-body :deep(p) { margin: 0 0 10px; }
 .answer-body :deep(p:last-child), .answer-body :deep(ul:last-child), .answer-body :deep(ol:last-child) { margin-bottom: 0; }
 .answer-body :deep(ul), .answer-body :deep(ol) { padding-left: 21px; }

@@ -36,6 +36,7 @@
             </div>
           </div>
 
+          <TransitionGroup name="list-fade" tag="div" class="message-list">
           <article v-for="message in messages" :key="message.id" :class="['message-row', message.role]">
             <span v-if="message.role === 'assistant'" class="message-avatar"><Bot :size="16" aria-hidden="true" /></span>
             <div class="message-content">
@@ -50,6 +51,7 @@
                 />
                 <KnowledgeAnswerCard
                   v-else-if="message.response || message.text"
+                  class="message-stream"
                   :content="message.response?.content || message.text"
                   :citations="message.response?.citations || message.sources"
                   :rewritten-query="message.response?.rewrittenQuery"
@@ -68,6 +70,7 @@
               </template>
             </div>
           </article>
+          </TransitionGroup>
 
         </div>
 
@@ -115,7 +118,7 @@
 
 <script setup lang="ts">
 import { isAxiosError } from "axios";
-import { computed, inject, nextTick, onActivated, onBeforeUnmount, reactive, ref, type ComputedRef } from "vue";
+import { computed, inject, nextTick, onActivated, onBeforeUnmount, reactive, ref, TransitionGroup, type ComputedRef } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import {
   ArrowUpRight,
@@ -279,14 +282,23 @@ async function scrollToBottom(): Promise<void> {
 
 <style scoped>
 .assistant-workspace { min-width: 0; color: var(--ink); }
-.assistant-heading { align-items: center; margin-bottom: 17px; }
-.assistant-layout { display: grid; grid-template-columns: minmax(0, 1fr) 254px; gap: 18px; align-items: start; }
-.conversation { display: grid; grid-template-rows: 58px minmax(230px, 1fr) auto; min-width: 0; height: min(760px, calc(100dvh - 190px)); min-height: 460px; overflow: hidden; }
-.conversation-topline { display: flex; align-items: center; justify-content: space-between; padding: 0 19px; border-bottom: 1px solid #ebeff4; }
+.assistant-heading { align-items: center; margin-bottom: 18px; }
+.assistant-layout { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; align-items: start; }
+.conversation {
+  display: grid;
+  grid-template-rows: 58px minmax(230px, 1fr) auto;
+  min-width: 0;
+  height: min(760px, calc(100dvh - 190px));
+  min-height: 460px;
+  overflow: hidden;
+  box-shadow: var(--shadow-md);
+}
+.message-list { display: grid; gap: 0; }
+.conversation-topline { display: flex; align-items: center; justify-content: space-between; padding: 0 19px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .chat-modes { display: flex; gap: 5px; }
 .chat-modes a { display: flex; align-items: center; gap: 6px; padding: 8px 11px; border-radius: 7px; color: #51637a; text-decoration: none; font-size: 13px; }
-.chat-modes a:hover { background: #f5f7fa; }
-.chat-modes a.router-link-exact-active { color: #235bd6; background: #edf3ff; font-weight: 600; }
+.chat-modes a:hover { background: var(--canvas); }
+.chat-modes a.router-link-exact-active { color: var(--primary); background: var(--accent-soft); font-weight: 600; }
 .quiet-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 9px; border: 0; border-radius: 7px; color: #718097; background: transparent; font-size: 12px; cursor: pointer; }
 .quiet-button:hover:not(:disabled) { color: var(--blue); background: #f1f5fd; }
 .quiet-button:disabled { opacity: .5; cursor: wait; }
@@ -294,7 +306,7 @@ async function scrollToBottom(): Promise<void> {
 .welcome-state { max-width: 630px; margin: 12px auto 0; }
 .library-empty { color: var(--muted); font-size: 13px; }
 .library-empty a { color: var(--blue); }
-.welcome-mark { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid #dce6fa; border-radius: 11px; color: #2b5fbd; background: #f1f5ff; }
+.welcome-mark { display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid var(--line); border-radius: 14px; color: var(--primary); background: var(--accent-soft); }
 .welcome-state h2 { margin: 20px 0 7px; color: #263851; font-size: 22px; font-weight: 640; letter-spacing: -.025em; }
 .suggestion-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 28px; }
 .suggestion-list button { display: grid; grid-template-columns: 18px minmax(0, 1fr) 15px; min-width: 0; align-items: start; gap: 9px; padding: 13px 11px; border: 1px solid #e3e8ef; border-radius: 9px; color: #61728b; background: #fff; text-align: left; cursor: pointer; }
@@ -305,9 +317,22 @@ async function scrollToBottom(): Promise<void> {
 .suggestion-list small { margin-top: 5px; color: #8592a4; font-size: 11px; line-height: 1.45; }
 .message-row { display: flex; align-items: flex-start; gap: 10px; margin: 0 auto 23px; max-width: 760px; }
 .message-row.user { justify-content: flex-end; }
-.message-avatar { display: grid; width: 29px; height: 29px; flex: 0 0 29px; place-items: center; border: 1px solid #dce6f7; border-radius: 50%; color: #2855a3; background: #f0f5ff; }
+.message-avatar { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; border: 1px solid var(--line); border-radius: 50%; color: var(--primary); background: var(--accent-soft); }
 .message-content { min-width: 0; max-width: min(78%, 640px); }
-.user-message { display: inline-block; margin: 0; padding: 10px 14px; border: 1px solid #d8e2f4; border-radius: 13px 13px 3px 13px; color: #26436f; background: #eff4fd; font-size: 13px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.user-message {
+  display: inline-block;
+  margin: 0;
+  padding: 11px 15px;
+  border: 1px solid var(--line);
+  border-radius: 16px 16px 4px 16px;
+  color: var(--ink);
+  background: var(--primary-soft);
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: fade-rise var(--duration-normal) var(--ease-out);
+}
 .assistant .message-content { width: 100%; max-width: calc(100% - 39px); }
 .trace { margin: 9px 0 0; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
 .trace a { display: inline-block; margin-left: 10px; color: var(--blue); font-size: 12px; }

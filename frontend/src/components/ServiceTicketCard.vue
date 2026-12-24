@@ -145,7 +145,7 @@ function ticketInputType(field: string): "date" | "text" {
 .ticket-card h3 { margin: 5px 0 0; color: #2d405c; font-size: 14px; font-weight: 640; }
 .ticket-state { flex: 0 0 auto; padding: 4px 8px; border-radius: 20px; font-size: 11px; }
 .state-missing { color: #8b5b12; background: #fff5de; }
-.state-ready { color: #2655a4; background: #edf3ff; }
+.state-ready { color: #2655a4; background: var(--accent-soft); }
 .state-submitted { color: #176b49; background: #eaf6ef; }
 .ticket-card > p { margin: 9px 0 0; color: #65758b; font-size: 12px; line-height: 1.65; white-space: pre-wrap; }
 .ticket-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid #edf0f4; }

@@ -93,20 +93,21 @@ async function submitLogin(): Promise<void> {
 <style scoped>
 .login-page {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, .82fr);
-  width: min(1100px, calc(100% - 48px));
-  min-height: min(680px, calc(100dvh - 48px));
-  margin: 24px auto;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.82fr);
+  width: min(1080px, calc(100% - 40px));
+  min-height: min(700px, calc(100dvh - 40px));
+  margin: 20px auto;
   overflow: hidden;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 20px;
-  box-shadow: 0 28px 80px rgb(24 42 70 / 10%);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  animation: fade-rise var(--duration-slow) var(--ease-out);
 }
 
-.login-panel { display: flex; flex-direction: column; justify-content: center; width: min(100%, 480px); margin: 0 auto; padding: 60px 54px; }
-.brand-mark { display: flex; width: 38px; height: 38px; align-items: flex-end; gap: 3px; padding: 8px; border-radius: 11px; background: #eaf0ff; }
-.brand-mark span { flex: 1; border-radius: 3px; background: var(--blue); }
+.login-panel { display: flex; flex-direction: column; justify-content: center; width: min(100%, 480px); margin: 0 auto; padding: 56px 52px; }
+.brand-mark { display: flex; width: 40px; height: 40px; align-items: flex-end; gap: 3px; padding: 9px; border-radius: 12px; background: var(--accent-soft); }
+.brand-mark span { flex: 1; border-radius: 3px; background: var(--primary); }
 .brand-mark span:nth-child(1) { height: 42%; opacity: .6; }
 .brand-mark span:nth-child(2) { height: 70%; opacity: .8; }
 .brand-mark span:nth-child(3) { height: 100%; }
@@ -116,17 +117,26 @@ async function submitLogin(): Promise<void> {
 .login-form { display: grid; gap: 17px; }
 .field { display: grid; gap: 7px; color: #46566e; font-size: 13px; font-weight: 560; }
 .field input { height: 44px; padding: 0 13px; border: 1px solid #d7dfeb; border-radius: 8px; color: var(--ink); background: #fff; }
-.field input:focus { border-color: var(--blue); outline: 3px solid rgb(35 91 214 / 12%); }
+.field input:focus { border-color: var(--primary); outline: 3px solid rgb(42 92 72 / 12%); }
 .login-submit { display: flex; height: 46px; align-items: center; justify-content: center; gap: 9px; margin-top: 5px; }
 .login-error { margin: 0; color: var(--danger); font-size: 13px; }
 .demo-access { display: grid; gap: 12px; margin-top: 29px; padding-top: 22px; border-top: 1px solid #edf0f5; color: #75849a; font-size: 12px; }
 .demo-access > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .demo-access button { padding: 6px 11px; border: 1px solid #dfe5ed; border-radius: 20px; background: #fff; color: #53647c; font-size: 12px; cursor: pointer; }
-.demo-access button:hover { border-color: #b8c9ec; color: var(--blue); }
-.login-aside { display: flex; flex-direction: column; justify-content: center; padding: 58px 54px; color: #fff; background: #1f3c67; }
-.aside-rule { width: 42px; height: 3px; margin-bottom: 33px; background: #86a9f3; }
-.login-aside h2 { margin: 0; font-size: clamp(36px, 4vw, 52px); font-weight: 560; line-height: 1.2; letter-spacing: -.04em; }
-.login-aside > p { max-width: 340px; margin: 22px 0 0; color: #d1dbea; font-size: 15px; line-height: 1.9; }
+.demo-access button:hover { border-color: var(--accent); color: var(--primary); }
+.login-aside {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 56px 52px;
+  color: #fff;
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgb(139 211 169 / 22%) 0%, transparent 55%),
+  linear-gradient(165deg, #1c2922 0%, #2a5c48 55%, #1a3d32 100%);
+}
+.aside-rule { width: 48px; height: 3px; margin-bottom: 30px; background: var(--accent); border-radius: 2px; }
+.login-aside h2 { margin: 0; font-size: clamp(34px, 4vw, 50px); font-weight: 560; line-height: 1.18; letter-spacing: -0.04em; }
+.login-aside > p { max-width: 340px; margin: 22px 0 0; color: rgb(230 240 234 / 92%); font-size: 15px; line-height: 1.9; }
 
 @media (max-width: 760px) {
   .login-page { grid-template-columns: minmax(0, 1fr); width: min(100% - 28px, 480px); min-height: auto; margin: 14px auto; }
